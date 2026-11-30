@@ -28,6 +28,7 @@ export type TrackedWorkItemDetailStatus =
       readonly kind: 'ready'
       readonly item: TrackedWorkItem
       readonly runs: readonly WorkItemRun[]
+      readonly rootWorkItemData: unknown
       readonly attachedWorkflow: AttachedWorkflow
       readonly workflowSnapshot: WorkflowSnapshotSummary | null
       readonly workflowGraph: WorkflowSnapshotGraph | null
@@ -73,6 +74,7 @@ export const useTrackedWorkItemDetail = (workItemId: string): TrackedWorkItemDet
         kind: 'ready',
         item,
         runs,
+        rootWorkItemData: ledger?.data ?? null,
         attachedWorkflow,
         workflowSnapshot,
         workflowGraph,

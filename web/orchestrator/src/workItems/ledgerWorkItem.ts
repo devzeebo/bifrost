@@ -10,6 +10,7 @@ export class LedgerWorkItemError extends Error {
 export type LedgerWorkItem = {
   readonly id: string
   readonly status: string
+  readonly data: unknown
   readonly metadata: Readonly<Record<string, unknown>>
   readonly attachedWorkflowId: string | null
 }
@@ -45,6 +46,7 @@ export const parseLedgerWorkItem = (raw: unknown): LedgerWorkItem => {
   return {
     id: record.id,
     status: record.status,
+    data: record.data ?? null,
     metadata,
     attachedWorkflowId: typeof attached === 'string' ? attached : null,
   }

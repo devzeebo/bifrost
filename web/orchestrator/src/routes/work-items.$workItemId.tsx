@@ -47,6 +47,7 @@ const WorkItemDetailPage = () => {
           {detail.workflowGraph !== null ? (
             <WorkflowExecutionViewer
               rootWorkItemId={detail.item.id}
+              rootWorkItemData={detail.rootWorkItemData}
               snapshot={detail.workflowGraph}
               nodeExecutions={detail.nodeExecutions}
               error={detail.nodeExecutionsError}

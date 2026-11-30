@@ -65,6 +65,19 @@ describe('work item detail route', () => {
       the_child_run_is_visible,
     },
   })
+
+  test('workflow root shows work item body when work item node is selected', {
+    given: {
+      an_attached_workflow_root_with_node_execution,
+    },
+    when: {
+      the_detail_page_opens,
+      the_work_item_node_is_selected,
+    },
+    then: {
+      the_work_item_body_is_visible,
+    },
+  })
 })
 
 const childWorkItemId = '33333333-3333-3333-3333-333333333333'
@@ -76,6 +89,7 @@ type Context = {
   item: TrackedWorkItem
   runs: readonly WorkItemRun[]
   posts: string[]
+  ledgerData: unknown
   ledgerMetadata: Record<string, unknown>
   childRuns: readonly WorkItemRun[]
   listWorkItems: readonly { id: string }[]
@@ -103,6 +117,7 @@ function reset_page(this: Context) {
     },
   ]
   this.posts = []
+  this.ledgerData = {}
   this.ledgerMetadata = {}
   this.childRuns = []
   this.listWorkItems = []
@@ -135,6 +150,7 @@ function an_attached_workflow_root_with_node_execution(this: Context) {
     holderId: null,
   }
   this.runs = []
+  this.ledgerData = { title: 'fix login' }
   this.ledgerMetadata = {
     workflowId,
     workflowSnapshot: {
@@ -213,7 +229,7 @@ async function the_detail_page_opens(this: Context) {
         return jsonResponse({
           id: context.item.id,
           status: context.item.status,
-          data: {},
+          data: context.ledgerData,
           metadata: context.ledgerMetadata,
           relationships: [],
           isDeleted: false,
@@ -240,6 +256,26 @@ async function the_detail_page_opens(this: Context) {
           return jsonResponse({ items: context.childRuns })
         }
         return jsonResponse({ items: context.runs })
+      }
+      if (url.includes(`/get-run/${childRunId}`)) {
+        return jsonResponse({
+          id: childRunId,
+          workItemId: childWorkItemId,
+          position: 1,
+          createdAt: '2026-11-09T12:30:00Z',
+          outcome: 'succeeded',
+          outcomeReason: null,
+          data: {
+            execution: {
+              style: 'script',
+              exitCode: 0,
+              stdout: 'script done',
+              stderr: '',
+              transcriptTruncated: false,
+            },
+          },
+          metadata: {},
+        })
       }
       if (url.includes('/cancel-tracked-work-item') && method === 'POST') {
         context.posts.push('cancel')
@@ -330,6 +366,19 @@ async function the_child_run_is_visible() {
   await vi.waitFor(() => {
     expect(screen.getByText(childRunId.slice(0, 8))).toBeInTheDocument()
   })
+  expect(await screen.findByText('script done')).toBeInTheDocument()
+}
+
+async function the_work_item_node_is_selected() {
+  await screen.findByText('Workflow execution')
+  const node = document.querySelector('[data-workflow-node="input"]')
+  expect(node).not.toBeNull()
+  fireEvent.pointerDown(node!)
+}
+
+async function the_work_item_body_is_visible() {
+  expect(await screen.findByText('Work item body')).toBeInTheDocument()
+  expect(screen.getByText(/"title": "fix login"/)).toBeInTheDocument()
 }
 
 const jsonResponse = (body: unknown): Response =>

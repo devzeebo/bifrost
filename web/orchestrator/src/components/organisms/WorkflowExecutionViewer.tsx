@@ -17,6 +17,7 @@ import { RunList } from './RunList'
 
 type WorkflowExecutionViewerProps = {
   readonly rootWorkItemId: string
+  readonly rootWorkItemData?: unknown
   readonly snapshot: WorkflowSnapshotGraph
   readonly nodeExecutions: readonly NodeExecutionRow[]
   readonly error?: string | null
@@ -47,6 +48,7 @@ const noopRemove = (_connectionId: string): void => {}
 
 export const WorkflowExecutionViewer = ({
   rootWorkItemId,
+  rootWorkItemData = null,
   snapshot,
   nodeExecutions,
   error = null,
@@ -86,15 +88,17 @@ export const WorkflowExecutionViewer = ({
     }
   }, [nodeExecutions])
 
+  const selectedIssuedWorkItemId =
+    selection.kind === 'issued' ? selection.workItemId : null
+
   useEffect(() => {
-    if (selection.kind !== 'root' && selection.kind !== 'issued') {
+    if (selectedIssuedWorkItemId === null) {
       setRunsState({ kind: 'idle' })
       return
     }
-    const workItemId = selection.workItemId
     let cancelled = false
     setRunsState({ kind: 'loading' })
-    void fetchRunsForWorkItem(workItemId)
+    void fetchRunsForWorkItem(selectedIssuedWorkItemId)
       .then((runs) => {
         if (!cancelled) {
           setRunsState({ kind: 'ready', runs })
@@ -111,7 +115,7 @@ export const WorkflowExecutionViewer = ({
     return () => {
       cancelled = true
     }
-  }, [selection])
+  }, [selectedIssuedWorkItemId])
 
   return (
     <section className="flex flex-col gap-4">
@@ -149,7 +153,11 @@ export const WorkflowExecutionViewer = ({
           onRemoveConnection={noopRemove}
         />
       </div>
-      <SelectedNodePanel selection={selection} runsState={runsState} />
+      <SelectedNodePanel
+        selection={selection}
+        runsState={runsState}
+        rootWorkItemData={rootWorkItemData}
+      />
     </section>
   )
 }
@@ -157,9 +165,11 @@ export const WorkflowExecutionViewer = ({
 const SelectedNodePanel = ({
   selection,
   runsState,
+  rootWorkItemData,
 }: {
   readonly selection: SelectionTarget
   readonly runsState: RunsState
+  readonly rootWorkItemData: unknown
 }) => {
   if (selection.kind === 'none') {
     return (
@@ -181,6 +191,32 @@ const SelectedNodePanel = ({
     )
   }
 
+  if (selection.kind === 'root') {
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-line bg-surface px-5 py-4">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-fg">{selection.nodeName}</span>
+            <NodeId id={selection.workItemId} />
+          </div>
+          <StatusMark tone="live" label="workflow root" />
+        </div>
+        <section className="flex flex-col gap-3">
+          <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Work item body</h2>
+          <div className="border border-line bg-surface px-5 py-4">
+            {rootWorkItemData === null || rootWorkItemData === undefined ? (
+              <p className="text-sm text-muted">No work item body recorded.</p>
+            ) : (
+              <pre className="overflow-x-auto whitespace-pre-wrap text-xs text-fg">
+                {JSON.stringify(rootWorkItemData, null, 2)}
+              </pre>
+            )}
+          </div>
+        </section>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3 border border-line bg-surface px-5 py-4">
@@ -188,14 +224,10 @@ const SelectedNodePanel = ({
           <span className="text-sm text-fg">{selection.nodeName}</span>
           <NodeId id={selection.workItemId} />
         </div>
-        {selection.kind === 'issued' ? (
-          <StatusMark
-            tone={toneForFace(selection.row.face)}
-            label={labelForFace(selection.row.face)}
-          />
-        ) : (
-          <StatusMark tone="live" label="workflow root" />
-        )}
+        <StatusMark
+          tone={toneForFace(selection.row.face)}
+          label={labelForFace(selection.row.face)}
+        />
       </div>
       {runsState.kind === 'loading' || runsState.kind === 'idle' ? (
         <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">Loading runs…</p>
@@ -206,19 +238,12 @@ const SelectedNodePanel = ({
       {runsState.kind === 'ready' ? (
         <RunList
           runs={runsState.runs}
-          inputs={
-            selection.kind === 'issued'
-              ? executionInputsFromIssued(selection.row.issuedInputs)
-              : null
-          }
-          outputs={
-            selection.kind === 'issued'
-              ? executionOutputsFromProduced(
-                  selection.row.producedOutputs,
-                  selection.outputPorts,
-                )
-              : null
-          }
+          autoExpandLatest
+          inputs={executionInputsFromIssued(selection.row.issuedInputs)}
+          outputs={executionOutputsFromProduced(
+            selection.row.producedOutputs,
+            selection.outputPorts,
+          )}
         />
       ) : null}
     </div>

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { formatTime } from '../../status/freshness'
 import { fetchRun } from '../../workItems/runs'
 import type { RunExecutionLogs, WorkItemRun, WorkItemRunDetail } from '../../workItems/types'
@@ -9,6 +9,7 @@ type RunListProps = {
   readonly runs: readonly WorkItemRun[]
   readonly inputs?: unknown
   readonly outputs?: unknown
+  readonly autoExpandLatest?: boolean
 }
 
 type RunDetailState =
@@ -17,54 +18,87 @@ type RunDetailState =
   | { readonly kind: 'error'; readonly message: string }
   | { readonly kind: 'ready'; readonly detail: WorkItemRunDetail }
 
-export const RunList = ({ runs, inputs = null, outputs = null }: RunListProps) => (
-  <section className="flex flex-col gap-3">
-    <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Runs</h2>
-    {runs.length === 0 ? (
-      <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">
-        No runs for this work item.
-      </p>
-    ) : (
-      <ul className="flex flex-col gap-3">
-        {runs.map((run) => (
-          <li key={run.id}>
-            <RunRow run={run} inputs={inputs} outputs={outputs} />
-          </li>
-        ))}
-      </ul>
-    )}
-  </section>
-)
+export const RunList = ({
+  runs,
+  inputs = null,
+  outputs = null,
+  autoExpandLatest = false,
+}: RunListProps) => {
+  const latestRunId =
+    autoExpandLatest && runs.length > 0
+      ? runs.reduce((latest, candidate) =>
+          candidate.position >= latest.position ? candidate : latest,
+        ).id
+      : null
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Runs</h2>
+      {runs.length === 0 ? (
+        <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">
+          No runs for this work item.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {runs.map((run) => (
+            <li key={run.id}>
+              <RunRow
+                run={run}
+                inputs={inputs}
+                outputs={outputs}
+                defaultExpanded={run.id === latestRunId}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
 
 const RunRow = ({
   run,
   inputs,
   outputs,
+  defaultExpanded = false,
 }: {
   readonly run: WorkItemRun
   readonly inputs: unknown
   readonly outputs: unknown
+  readonly defaultExpanded?: boolean
 }) => {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useState(defaultExpanded)
   const [detail, setDetail] = useState<RunDetailState>({ kind: 'idle' })
+  const loadedRef = useRef(false)
 
-  const toggle = () => {
-    const next = !expanded
-    setExpanded(next)
-    if (!next || detail.kind === 'ready' || detail.kind === 'loading') {
+  useEffect(() => {
+    if (!expanded || loadedRef.current) {
       return
     }
+    let cancelled = false
     setDetail({ kind: 'loading' })
     void fetchRun(run.id)
       .then((loaded) => {
-        setDetail({ kind: 'ready', detail: loaded })
+        if (!cancelled) {
+          loadedRef.current = true
+          setDetail({ kind: 'ready', detail: loaded })
+        }
       })
       .catch((error: unknown) => {
-        setDetail({
-          kind: 'error',
-          message: error instanceof Error ? error.message : 'Failed to load run details',
-        })
+        if (!cancelled) {
+          setDetail({
+            kind: 'error',
+            message: error instanceof Error ? error.message : 'Failed to load run details',
+          })
+        }
       })
+    return () => {
+      cancelled = true
+    }
+  }, [expanded, run.id])
+
+  const toggle = () => {
+    setExpanded((prev) => !prev)
   }
 
   return (
