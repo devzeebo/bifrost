@@ -28,9 +28,9 @@ namespace Internal.Generated.WolverineHandlers
 
         public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
         {
+            var evalRunExecutor = new Bifrost.Capabilities.Evals.EvalRunExecutor(_modelClient, _optionsMonitorOfAiClientOptions, _scriptCheckRunner);
             // Building the Marten session
             await using var documentSession = _outboxedSessionFactory.OpenSession(context);
-            var evalRunExecutor = new Bifrost.Capabilities.Evals.EvalRunExecutor(_modelClient, _optionsMonitorOfAiClientOptions, _scriptCheckRunner);
             // The actual message body
             var command = (Bifrost.Skills.Contracts.RunCapabilityEvalApi.Command)context.Envelope.Message;
 

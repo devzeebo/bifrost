@@ -116,9 +116,14 @@ public static class AdvanceWorkflowExecutionHandler
                 return;
             }
 
+            var mintedWorkflowRunId = Guid.NewGuid();
             var metadata = ledger.Metadata.DeepClone().AsObject();
             metadata[WorkItemInputDefaults.MetadataWorkflowSnapshotKey] = snapshot.ToJson();
             metadata[WorkItemInputDefaults.MetadataWorkflowVersionKey] = snapshot.Version;
+            metadata[WorkItemInputDefaults.MetadataWorkflowRunIdKey] =
+                mintedWorkflowRunId.ToString("D");
+            metadata[WorkItemInputDefaults.MetadataWorkspaceKey] =
+                mintedWorkflowRunId.ToString("D");
 
             await bus.Request<ReplaceWorkItemMetadataApi.Command, Unit>(
                     new ReplaceWorkItemMetadataApi.Command
@@ -241,6 +246,13 @@ public static class AdvanceWorkflowExecutionHandler
             .Where(id => id != Guid.Empty)
             .ToHashSet();
 
+        var workflowRunId = WorkItemInputDefaults.TryReadWorkflowRunId(
+            ledger.Metadata,
+            out var existingWorkflowRunId
+        )
+            ? existingWorkflowRunId
+            : message.RootWorkItemId;
+
         var ready = WorkflowGraphNavigation.ReadyNodes(snapshot, issuedNodeIds, concludedOutputs);
         if (ready.Count > 0)
         {
@@ -249,6 +261,7 @@ public static class AdvanceWorkflowExecutionHandler
                 await DraftAndScheduleNode(
                         bus,
                         message.RootWorkItemId,
+                        workflowRunId,
                         snapshot,
                         next,
                         WorkflowGraphNavigation.BuildIssuedInputs(next, snapshot, concludedOutputs)
@@ -387,6 +400,7 @@ public static class AdvanceWorkflowExecutionHandler
     static async Task DraftAndScheduleNode(
         IBifrostBus bus,
         Guid rootWorkItemId,
+        Guid workflowRunId,
         WorkflowSnapshot snapshot,
         WorkflowNode node,
         JsonObject issuedInputs
@@ -399,6 +413,8 @@ public static class AdvanceWorkflowExecutionHandler
         var metadata = new JsonObject
         {
             [WorkItemInputDefaults.MetadataWorkflowIdKey] = snapshot.Id.ToString("D"),
+            [WorkItemInputDefaults.MetadataWorkflowRunIdKey] = workflowRunId.ToString("D"),
+            [WorkItemInputDefaults.MetadataWorkspaceKey] = workflowRunId.ToString("D"),
             [WorkItemInputDefaults.MetadataRootWorkItemIdKey] = rootWorkItemId.ToString("D"),
             [WorkItemInputDefaults.MetadataNodeIdKey] = node.Id.ToString("D"),
             [WorkItemInputDefaults.MetadataNodeNameKey] = node.Name,

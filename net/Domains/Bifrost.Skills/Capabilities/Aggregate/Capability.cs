@@ -86,6 +86,13 @@ public class Capability
         DerivedAgainstSuiteRunId = e.DerivedAgainstSuiteRunId;
     }
 
+    public void Apply(SkillTextSet e)
+    {
+        SkillMarkdown = e.Markdown;
+        DerivedAgainstCapabilityVersionId = e.DerivedAgainstCapabilityVersionId;
+        DerivedAgainstSuiteRunId = null;
+    }
+
     public void Apply(SkillVersionRecorded e)
     {
         CurrentSkillVersionId = e.VersionId;

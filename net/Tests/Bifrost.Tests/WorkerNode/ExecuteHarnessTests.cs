@@ -292,6 +292,129 @@ public class ExecuteHarnessTests
     }
 
     [Fact]
+    public async Task workspace_metadata_mounts_shared_directory_preserves_files_and_clears_stale_outputs()
+    {
+        var sharedName = Guid.NewGuid().ToString("D");
+        var body = "export const handler = () => ({ ok: true });";
+        var scriptData = new JsonObject
+        {
+            ["node"] = new JsonObject
+            {
+                ["style"] = "script",
+                ["spec"] = new JsonObject
+                {
+                    ["image"] = "bifrost/node",
+                    ["body"] = body,
+                },
+            },
+        };
+
+        var ctx1 = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx1.Bus.SeedWorkItemData(ctx1.Command.WorkItemId, scriptData.DeepClone().AsObject());
+        ctx1.Bus.SeedWorkItemMetadata(
+            ctx1.Command.WorkItemId,
+            new JsonObject { ["workspace"] = sharedName }
+        );
+        ctx1.Runner.OnRun = () =>
+        {
+            var repoDir = Path.Combine(ctx1.Runner.LastWorkingDirectory!, "repo");
+            Directory.CreateDirectory(repoDir);
+            File.WriteAllText(Path.Combine(repoDir, "README.md"), "cloned");
+            File.WriteAllText(
+                Path.Combine(ctx1.Runner.LastWorkingDirectory!, "outputs.json"),
+                "{\"stale\":true}"
+            );
+        };
+
+        var hostRoot = Path.Combine(Path.GetTempPath(), $"host-ws-{Guid.NewGuid():N}");
+        var dockerOptions = Options.Create(new DockerHostOptions { HostWorkspaceRoot = hostRoot });
+
+        await ExecuteHarnessHandler.Handle(
+            ctx1.Command,
+            ctx1.Bus,
+            ctx1.Identity,
+            ctx1.Accepts,
+            ctx1.Runs,
+            ctx1.Slot,
+            ctx1.Runner,
+            ctx1.Skills,
+            ctx1.Options,
+            dockerOptions,
+            CancellationToken.None
+        );
+
+        ctx1.Runner.LastArguments.ShouldNotBeNull();
+        ctx1.Runner.LastArguments!.ShouldContain($"{hostRoot}/{sharedName}:/workspace");
+
+        var ctx2 = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx2.Bus.SeedWorkItemData(ctx2.Command.WorkItemId, scriptData.DeepClone().AsObject());
+        ctx2.Bus.SeedWorkItemMetadata(
+            ctx2.Command.WorkItemId,
+            new JsonObject { ["workspace"] = sharedName }
+        );
+        var staleOutputsExistedBeforeRun = true;
+        var clonedFilePreserved = false;
+        ctx2.Runner.OnRun = () =>
+        {
+            staleOutputsExistedBeforeRun = File.Exists(
+                Path.Combine(ctx2.Runner.LastWorkingDirectory!, "outputs.json")
+            );
+            clonedFilePreserved = File.Exists(
+                Path.Combine(ctx2.Runner.LastWorkingDirectory!, "repo", "README.md")
+            );
+        };
+
+        await ExecuteHarnessHandler.Handle(
+            ctx2.Command,
+            ctx2.Bus,
+            ctx2.Identity,
+            ctx2.Accepts,
+            ctx2.Runs,
+            ctx2.Slot,
+            ctx2.Runner,
+            ctx2.Skills,
+            ctx1.Options,
+            dockerOptions,
+            CancellationToken.None
+        );
+
+        ctx2.Runner.LastWorkingDirectory.ShouldBe(ctx1.Runner.LastWorkingDirectory);
+        ctx2.Runner.LastArguments.ShouldNotBeNull();
+        ctx2.Runner.LastArguments!.ShouldContain($"{hostRoot}/{sharedName}:/workspace");
+        clonedFilePreserved.ShouldBeTrue();
+        staleOutputsExistedBeforeRun.ShouldBeFalse();
+        ctx2.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task invalid_workspace_metadata_fails_before_starting_process()
+    {
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx.Bus.SeedWorkItemMetadata(
+            ctx.Command.WorkItemId,
+            new JsonObject { ["workspace"] = "../escape" }
+        );
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            ctx.Options,
+            ctx.DockerOptions,
+            CancellationToken.None
+        );
+
+        ctx.Runner.LastWorkingDirectory.ShouldBeNull();
+        var fail = ctx.Bus.Published.OfType<FailTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+        fail.Reason.ShouldContain("invalid workspace metadata");
+    }
+
+    [Fact]
     public async Task script_with_no_output_ports_does_not_replace_work_item_data()
     {
         var ctx = Create(
@@ -936,12 +1059,16 @@ public class ExecuteHarnessTests
         public List<object> Published { get; } = [];
         readonly Dictionary<Guid, string> _statusByItem = new();
         readonly Dictionary<Guid, JsonObject> _dataByItem = new();
+        readonly Dictionary<Guid, JsonObject> _metadataByItem = new();
 
         public void SeedStatus(Guid workItemId, string status) =>
             _statusByItem[workItemId] = status;
 
         public void SeedWorkItemData(Guid workItemId, JsonObject data) =>
             _dataByItem[workItemId] = data;
+
+        public void SeedWorkItemMetadata(Guid workItemId, JsonObject metadata) =>
+            _metadataByItem[workItemId] = metadata;
 
         public Task<TResponse> Request<TRequest, TResponse>(
             TRequest request,
@@ -975,7 +1102,9 @@ public class ExecuteHarnessTests
                         ? data.DeepClone()
                         : new JsonObject { ["goal"] = "do it" },
                     Status = "pending",
-                    Metadata = new JsonObject(),
+                    Metadata = _metadataByItem.TryGetValue(q.Id, out var metadata)
+                        ? metadata.DeepClone().AsObject()
+                        : new JsonObject(),
                     Relationships = [],
                 },
                 StartTrackedWorkItemApi.Command start => Start(start),

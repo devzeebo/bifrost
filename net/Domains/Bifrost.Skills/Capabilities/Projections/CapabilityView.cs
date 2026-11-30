@@ -85,6 +85,20 @@ public class CapabilityView : SingleStreamProjection<CapabilityView.Model, Guid>
             ),
         };
 
+    public Model Apply(SkillTextSet e, Model view) =>
+        view with
+        {
+            SkillMarkdown = e.Markdown,
+            DerivedAgainstCapabilityVersionId = e.DerivedAgainstCapabilityVersionId,
+            DerivedAgainstSuiteRunId = null,
+            HasUnsavedSkillDraft = !SkillMatches(
+                view.LastRecordedSkillSnapshot,
+                e.Markdown,
+                e.DerivedAgainstCapabilityVersionId,
+                null
+            ),
+        };
+
     public Model Apply(SkillVersionRecorded e, Model view) =>
         view with
         {

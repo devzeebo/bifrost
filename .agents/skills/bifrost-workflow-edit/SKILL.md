@@ -1,0 +1,217 @@
+---
+name: bifrost-workflow-edit
+description: use when creating or editing bifrost workflows, nodes, or skills.
+---
+
+# Skill: Authoring bifrost workflows over the API
+Use this skill when asked to create, edit, run, or debug a bifrost Workflow by
+talking to its HTTP APIs — for example "build a workflow that does X", "add a
+script node that Y", "run the Z workflow and show me what it produced".
+bifrost's authoring surface is the API. The canvas editor reads and writes the
+same artifacts; you never need it. All identifiers (workflow ids, node ids,
+port ids, connection ids, work item ids) are client-generated GUIDs — you mint
+them, the server never assigns them.
+## Hosts
+The stack runs from `bifrost-server/docker-compose.yml`. Default host ports:
+| Service      | Port | What it serves |
+|--------------|------|----------------|
+| `workflows`  | 8083 | Workflow authoring + run start/cancel |
+| `orchestrator` | 8081 | Tracked work items (run tracking, status, cancel) |
+| `work-items` | 8080 | The work-item ledger (raw items, data, metadata) |
+| `skills`     | 8082 | Skill workshop (not needed for workflow authoring) |
+No authentication. JSON bodies. Errors are ProblemDetails:
+`{"status": N, "title": "...", "detail": "..."}` — always read `detail`, it
+names the Node, Port, or Connection that failed.
+If a call is unreachable, verify the actual mapped ports with
+`docker compose -f bifrost-server/docker-compose.yml ps` instead of assuming.
+## The QUERY method — read this before your first read
+Reads do **not** use GET. Every query endpoint uses the **`QUERY` HTTP
+method** with a JSON body (usually `{}`):
+```
+curl -X QUERY http://127.0.0.1:8083/list-workflows \
+  -H 'content-type: application/json' -d '{}'
+```
+A GET against these paths will not work. curl and fetch both support `-X QUERY`.
+## The artifact model
+A Workflow is a graph:
+```jsonc
+{
+  "id": "<guid>",                      // you mint this
+  "name": "Ingest reports",
+  "version": 3,                        // server-assigned, read it back
+  "nodes": [ <WorkflowNode>, ... ],
+  "connections": [ <WorkflowConnection>, ... ]
+}
+```
+WorkflowNode:
+```jsonc
+{
+  "id": "<guid>",
+  "name": "Summarize",
+  "position": { "x": 400, "y": 200 },
+  "inputs":  [ { "id": "<guid>", "name": "in",  "schema": <JSON Schema> } ],
+  "outputs": [ { "id": "<guid>", "name": "out", "schema": <JSON Schema> } ],
+  "definition": { "style": "script", "spec": { ... } }   // or null
+}
+```
+- `definition.style` is one of: `"harness"`, `"script"`, `"work-item-input"`.
+- `schema` on every Port is a JSON Schema. Values crossing a Connection are
+  validated against it.
+- WorkflowConnection: `{ "id": "<guid>", "outputPortId": "<guid>", "inputPortId": "<guid>" }`.
+Exactly one `work-item-input` node per workflow. It is the graph's source:
+named "Work item", one output Port named `work item` whose schema is fixed
+(`{"type":"object"}` — you cannot change it), no input Ports. Its
+`definition.spec` is a JSON Schema that the attached Work Item's data must
+satisfy; the default `spec` is `true` (anything allowed).
+## Rules save enforces (fail here and your save 400s)
+- `name` is required.
+- Node ids and port ids must be unique across the workflow.
+- Cycles are refused at save.
+- Many outputs into one input Port is refused. One output feeding many inputs
+  is the ordinary branch.
+- Connections must join an output Port to an input Port of compatible schema.
+- The `work-item-input` node's output schema is fixed; changing it is refused.
+- A script node with an empty `spec.body` saves but **fails at run time** —
+  always give script bodies real code.
+There is no validate-only call. Save *is* validation: it either lands or
+returns 400 with the rule that failed. Draft freely, save, read `detail`.
+## Authoring loop
+1. `QUERY /list-workflows` on 8083 → `{ "items": [ {"id","name"} ] }`
+2. `QUERY /get-workflow/{id}` on 8083 → full graph + `version`.
+3. Modify the graph **as a whole document** (nodes + connections together).
+4. `POST /save-workflow` on 8083:
+```json
+{
+  "id": "<same guid>",
+  "name": "...",
+  "nodes": [ ... ],
+  "connections": [ ... ],
+  "expectedVersion": 3,
+  "overwrite": false
+}
+```
+- `expectedVersion` must be the `version` you last read. On `409`, re-GET the
+  workflow, reapply your change to the current graph, save with the new
+  version. Never set `overwrite: true` unless the owner explicitly says so.
+- `POST /create-workflow` has the same body minus `expectedVersion`/`overwrite`.
+- `POST /delete-workflow` `{ "id": "..." }` — destructive; ask the owner first.
+Concurrent edits (the canvas UI, another agent) surface as 409 — that is the
+system protecting both writers. Merge by re-reading, never by overwriting.
+## Starting a run
+1. Mint a GUID for the root Work Item.
+2. `POST /create-attached-work-item` on 8083:
+```json
+{
+  "workItemId": "<your guid>",
+  "workflowId": "<workflow guid>",
+  "data": { ... },            // must satisfy the work-item-input node's spec schema
+  "status": "pending",
+  "actor": "cursor",
+  "reason": "why this run exists"
+}
+```
+3. `POST /start-attached-workflow` on 8083:
+   `{ "workItemId": "<same guid>", "actor": "cursor", "reason": "..." }`
+If `data` does not satisfy the workflow's input schema, creation still
+succeeds and the **run fails at start** with the mismatch named. To stop a
+run: `POST /cancel-attached-workflow-root` on 8083 with
+`{ "rootWorkItemId": "...", "actor": "cursor", "reason": "..." }`.
+`actor` and `reason` are required non-empty strings on every command. Use an
+honest actor (`"cursor"`) and a reason that says why.
+## Reading what a run produced
+There is no transcript endpoint. The run reads back through three calls:
+1. Find the run's Work Items — `QUERY /list-work-items` on **8080**:
+```json
+{ "metadata": { "rootWorkItemId": "<root guid>" } }
+```
+→ `{ "items": [ {"id": "..."}, ... ] }` in issue order.
+2. Per item, read its tracked status — `QUERY /get-tracked-work-item/{id}` on
+   **8081** → the status word plus `metadata` carrying `nodeId`, `nodeName`,
+   `rootWorkItemId`, `workflowId`, `workflowVersion`, `issuedInputs`, and
+   `producedOutputs`.
+3. Per item, read its ledger record — `QUERY /get-work-item/{id}` on **8080**
+   → `{ "id", "data", "status", "metadata", "relationships", "isDeleted" }`.
+   A succeeded Node's outputs live in `data.outputs`.
+A newly minted node Work Item can 404 on the tracked read for a moment (the
+ledger record exists before tracking attaches). Retry — do not treat that 404
+as final.
+## Node definition contracts
+### script
+`{ "style": "script", "spec": { "image": "bifrost/node", "body": "<JS source>" } }`
+- `spec.image` is optional and defaults to `bifrost/node`. Today **only**
+  `bifrost/node` is accepted — any other value fails the node at start.
+- `spec.body` is required, non-empty, and is an **ES module** that exports a
+  function named `handler`. The worker writes the body to `body.mjs` in the
+  run workspace and the image's runner (`run-script.mjs`) imports it and calls:
+```js
+export async function handler(runSpec) {
+  // runSpec = { workItemId, runId, data: { inputs, node }, metadata }
+  // inputs carries what upstream Connections delivered, keyed by input Port name
+  return { outputs: { "<port name>": value } }
+}
+```
+- Whatever `handler` **returns** is written to `outputs.json` — the body never
+  writes it. Throw, or let the runner fail, and the node fails with the error
+  text from stderr; exit 0 plus a valid `outputs.json` is success.
+- Port mapping, applied by the Worker Node after the run: keys of `outputs`
+  may be Port names or Port GUIDs. With exactly one output Port, a bare
+  return value (not wrapped in `outputs`) also maps. Each declared output
+  Port's schema must be satisfied by what `outputs` carries for it; extra
+  keys fail nothing; a missing value for a non-nullable Port fails the node.
+  With **no** declared output Ports the return is ignored entirely.
+- On success the mapped outputs land in the node Work Item's `data.outputs`.
+### harness
+`{ "style": "harness", "spec": { ... } }` — the spec rides through to the
+harness verbatim. The run spec the harness receives is
+`run-spec.json` with `data.inputs` (what upstream Connections delivered) and
+`data.node` (style + spec). The task text convention: the harness reads
+`inputs.prompt` first, then `inputs.goal` — so feed your agent node an input
+Port delivering one of those. The harness writes `outputs.json` under the
+same port-mapping contract as scripts and must exit 0.
+### work-item-input
+Reserved graph source — see the artifact model. Do not hand-build more than one.
+## Worked example
+Two-node workflow: attached data flows through a script that extracts a
+title, then the output is readable from the run.
+1. Mint: workflow id `W`, node ids `SRC`, `N1`, port ids `SRC_OUT`, `N1_IN`, `N1_OUT`, connection id `C1`.
+2. `POST /create-workflow` (8083):
+```json
+{
+  "id": "W",
+  "name": "Extract title",
+  "nodes": [
+    { "id": "SRC", "name": "Work item", "position": {"x": 40, "y": 40},
+      "inputs": [],
+      "outputs": [ {"id": "SRC_OUT", "name": "work item", "schema": {"type": "object"}} ],
+      "definition": {"style": "work-item-input", "spec": true} },
+    { "id": "N1", "name": "Title", "position": {"x": 320, "y": 40},
+      "inputs":  [ {"id": "N1_IN",  "name": "doc",  "schema": {"type": "object"}} ],
+      "outputs": [ {"id": "N1_OUT", "name": "title", "schema": {"type": "string"}} ],
+      "definition": {"style": "script", "spec": {"image": "bifrost/node", "body": "export async function handler(runSpec) { const doc = runSpec.data.inputs.doc; return { outputs: { title: doc?.title ?? '' } }; }"}} }
+  ],
+  "connections": [ {"id": "C1", "outputPortId": "SRC_OUT", "inputPortId": "N1_IN"} ]
+}
+```
+(Use real GUIDs — `"W"` here only for brevity.)
+3. Start: mint root id `R`, then `POST /create-attached-work-item` with
+   `data: {"title": "..."}` (any object — default input schema allows all),
+   then `POST /start-attached-workflow` with `workItemId: R`.
+4. Poll `QUERY /list-work-items` (8080) with `{"metadata":{"rootWorkItemId": R}}`,
+   read each item's tracked record (8081) until terminal, then
+   `QUERY /get-work-item/{N1's work item id}` (8080) →
+   `data.outputs.title` is the result.
+## Not on the API yet — do not hunt for these
+These are planned stories, not current endpoints. If a task seems to need
+them, tell the owner instead of improvising:
+- validate-only graph checking (save-as-validation is the only checker today)
+- a single run-transcript query (poll the three reads above)
+- try-a-single-node without running the whole workflow
+- OpenAPI / a published machine-readable schema of these endpoints
+- schedules or triggers — nothing starts a run except
+  `create-attached-work-item` + `start-attached-workflow`, by design
+## Standing etiquette
+- `overwrite: true` and `delete-workflow` need the owner's explicit word.
+- `actor` stays truthful: `"cursor"`, never a person's name.
+- Reasons are one honest sentence about why the change or run exists.
+- After authoring, GET the workflow back and diff your intent against it —
+  the read-back is the only confirmation the server gives.

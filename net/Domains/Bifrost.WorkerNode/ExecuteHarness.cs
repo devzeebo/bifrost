@@ -101,9 +101,33 @@ public static class ExecuteHarnessHandler
                 .ConfigureAwait(false);
 
             var opts = harnessOptions.Value;
-            var workspace = PrepareWorkspace(opts.WorkingDirectory, command.RunId);
             var script = TryReadScriptWorkload(workItem.Data);
             var style = script is not null ? "script" : "harness";
+
+            if (
+                !TryReadWorkspaceRelativePath(
+                    workItem.Metadata,
+                    out var workspaceRelativePath,
+                    out var workspaceError
+                )
+            )
+            {
+                await Fail(
+                        bus,
+                        command,
+                        actor,
+                        workspaceError!,
+                        runToken,
+                        expectedItemStatus: TrackedWorkItemStatuses.Claimed
+                    )
+                    .ConfigureAwait(false);
+                accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                return;
+            }
+
+            var workspace = workspaceRelativePath is not null
+                ? EnsureSharedWorkspace(opts.WorkingDirectory, workspaceRelativePath)
+                : PrepareWorkspace(opts.WorkingDirectory, command.RunId);
 
             var skillPlaceError = await PlaceSkills(
                     bus,
@@ -208,7 +232,10 @@ public static class ExecuteHarnessHandler
                 var hostRoot = string.IsNullOrWhiteSpace(dockerOptions.Value.HostWorkspaceRoot)
                     ? opts.WorkingDirectory
                     : dockerOptions.Value.HostWorkspaceRoot;
-                var hostWorkspace = Path.Combine(hostRoot, command.RunId.ToString("D"));
+                var hostWorkspace = Path.Combine(
+                    hostRoot,
+                    workspaceRelativePath ?? command.RunId.ToString("D")
+                );
 
                 processExecutable = "docker";
                 processArguments =
@@ -536,6 +563,87 @@ public static class ExecuteHarnessHandler
         catch (Exception ex)
         {
             return $"failed to place skill documents: could not write skill '{document.CapabilityId:D}': {ex.Message}";
+        }
+    }
+
+    static bool TryReadWorkspaceRelativePath(
+        JsonObject? metadata,
+        out string? relativePath,
+        out string? error
+    )
+    {
+        relativePath = null;
+        error = null;
+
+        if (
+            metadata is null
+            || !metadata.TryGetPropertyValue("workspace", out var node)
+            || node is null
+            || node.GetValueKind() == JsonValueKind.Null
+        )
+        {
+            return true;
+        }
+
+        if (node.GetValueKind() != JsonValueKind.String)
+        {
+            error = "invalid workspace metadata: expected a non-empty relative path string";
+            return false;
+        }
+
+        var raw = node.GetValue<string>().Trim();
+        if (string.IsNullOrEmpty(raw))
+        {
+            error = "invalid workspace metadata: expected a non-empty relative path string";
+            return false;
+        }
+
+        if (Path.IsPathRooted(raw))
+        {
+            error = $"invalid workspace metadata '{raw}': must be a relative path";
+            return false;
+        }
+
+        var segments = raw.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Length == 0 || segments.Any(s => s is "." or ".."))
+        {
+            error = $"invalid workspace metadata '{raw}': path traversal is not allowed";
+            return false;
+        }
+
+        relativePath = Path.Combine(segments);
+        return true;
+    }
+
+    static string EnsureSharedWorkspace(string baseDirectory, string relativePath)
+    {
+        var root = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(baseDirectory) ? "workspaces" : baseDirectory
+        );
+        var workspace = Path.GetFullPath(Path.Combine(root, relativePath));
+        Directory.CreateDirectory(workspace);
+
+        DeleteFileIfExists(Path.Combine(workspace, OutputPortValidation.OutputsFileName));
+        DeleteFileIfExists(Path.Combine(workspace, "body.mjs"));
+        DeleteDirectoryIfExists(Path.Combine(workspace, "primary"));
+        DeleteDirectoryIfExists(Path.Combine(workspace, "skills"));
+
+        return workspace;
+    }
+
+    static void DeleteFileIfExists(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
+    static void DeleteDirectoryIfExists(string path)
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.Delete(path, recursive: true);
         }
     }
 

@@ -11,6 +11,8 @@ public static class WorkItemInputDefaults
     public const string MetadataWorkflowIdKey = "workflowId";
     public const string MetadataWorkflowSnapshotKey = "workflowSnapshot";
     public const string MetadataWorkflowVersionKey = "workflowVersion";
+    public const string MetadataWorkflowRunIdKey = "workflowRunId";
+    public const string MetadataWorkspaceKey = "workspace";
     public const string MetadataRootWorkItemIdKey = "rootWorkItemId";
     public const string MetadataNodeIdKey = "nodeId";
     public const string MetadataNodeNameKey = "nodeName";
@@ -108,6 +110,26 @@ public static class WorkItemInputDefaults
         if (node.GetValueKind() == System.Text.Json.JsonValueKind.String)
         {
             return Guid.TryParse(node.GetValue<string>(), out rootWorkItemId);
+        }
+
+        return false;
+    }
+
+    public static bool TryReadWorkflowRunId(JsonObject? metadata, out Guid workflowRunId)
+    {
+        workflowRunId = default;
+        if (
+            metadata is null
+            || !metadata.TryGetPropertyValue(MetadataWorkflowRunIdKey, out var node)
+            || node is null
+        )
+        {
+            return false;
+        }
+
+        if (node.GetValueKind() == System.Text.Json.JsonValueKind.String)
+        {
+            return Guid.TryParse(node.GetValue<string>(), out workflowRunId);
         }
 
         return false;

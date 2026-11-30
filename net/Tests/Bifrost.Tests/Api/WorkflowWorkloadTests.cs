@@ -66,6 +66,16 @@ public class WorkflowWorkloadTests
             .Ledger.Metadata[WorkItemInputDefaults.MetadataRootWorkItemIdKey]!
             .GetValue<string>()
             .ShouldBe(rootId.ToString("D"));
+        var workflowRunId = firstExecution
+            .Ledger.Metadata[WorkItemInputDefaults.MetadataWorkflowRunIdKey]!
+            .GetValue<string>();
+        Guid.TryParse(workflowRunId, out var parsedWorkflowRunId).ShouldBeTrue();
+        parsedWorkflowRunId.ShouldNotBe(Guid.Empty);
+        parsedWorkflowRunId.ShouldNotBe(rootId);
+        firstExecution
+            .Ledger.Metadata[WorkItemInputDefaults.MetadataWorkspaceKey]!
+            .GetValue<string>()
+            .ShouldBe(workflowRunId);
         firstExecution.Tracked.Status.ShouldBeOneOf(
             TrackedWorkItemStatuses.Pending,
             TrackedWorkItemStatuses.Claimed
@@ -75,6 +85,14 @@ public class WorkflowWorkloadTests
         await ClaimStartSucceed(client, firstExecution.Ledger.Id, workerId, "first done");
 
         var secondExecution = await WaitForNodeExecution(rootId, secondNodeId);
+        secondExecution
+            .Ledger.Metadata[WorkItemInputDefaults.MetadataWorkflowRunIdKey]!
+            .GetValue<string>()
+            .ShouldBe(workflowRunId);
+        secondExecution
+            .Ledger.Metadata[WorkItemInputDefaults.MetadataWorkspaceKey]!
+            .GetValue<string>()
+            .ShouldBe(workflowRunId);
         AssertNodeExecutionRelationship(rootId, secondExecution.Ledger.Id);
         await ClaimStartSucceed(client, secondExecution.Ledger.Id, workerId, "second done");
 
