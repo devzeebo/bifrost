@@ -12,6 +12,7 @@ public class Run
     public int Position { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public RunOutcome? Outcome { get; set; }
+    public string? OutcomeReason { get; set; }
     public required JsonNode Data { get; set; }
     public JsonObject Metadata { get; set; } = new();
 
@@ -22,15 +23,28 @@ public class Run
         Position = e.Position;
         CreatedAt = e.CreatedAt;
         Outcome = null;
+        OutcomeReason = null;
         Data = e.Data.DeepClone()!;
         Metadata = (JsonObject)e.Metadata.DeepClone()!;
     }
 
-    public void Apply(RunSucceeded _) => Outcome = RunOutcome.Succeeded;
+    public void Apply(RunSucceeded e)
+    {
+        Outcome = RunOutcome.Succeeded;
+        OutcomeReason = e.Reason;
+    }
 
-    public void Apply(RunFailed _) => Outcome = RunOutcome.Failed;
+    public void Apply(RunFailed e)
+    {
+        Outcome = RunOutcome.Failed;
+        OutcomeReason = e.Reason;
+    }
 
-    public void Apply(RunAbandoned _) => Outcome = RunOutcome.Abandoned;
+    public void Apply(RunAbandoned e)
+    {
+        Outcome = RunOutcome.Abandoned;
+        OutcomeReason = e.Reason;
+    }
 
     public void Apply(RunDataReplaced e) => Data = e.Data.DeepClone()!;
 

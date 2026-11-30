@@ -14,7 +14,7 @@ public static class ListPendingTrackedWorkItemsHandler
     {
         var items = await session
             .Query<TrackedWorkItemView.Model>()
-            .Where(i => i.Status == TrackedWorkItemStatuses.Pending)
+            .Where(i => i.Status == TrackedWorkItemStatuses.Pending && i.RootWorkItemId == null)
             .ToListAsync();
 
         return new ListPendingTrackedWorkItemsApi.Response

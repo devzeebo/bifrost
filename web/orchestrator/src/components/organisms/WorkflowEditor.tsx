@@ -10,6 +10,7 @@ import {
   upsertNode,
 } from '../../workflows/drawing'
 import type { WorkflowDrawing, WorkflowNode } from '../../workflows/types'
+import { ConfirmDialog } from '../molecules/ConfirmDialog'
 import { WorkflowCanvas } from './WorkflowCanvas'
 import { WorkflowNodePanel } from './WorkflowNodePanel'
 import { WorkflowSaveConflictDialog } from './WorkflowSaveConflictDialog'
@@ -57,13 +58,9 @@ export const WorkflowEditor = ({
     drawing.nodes.find((node) => node.id === selectedNodeId) ?? null
   const leaveDirty = dirty || draftDirty
 
-  useBlocker({
-    shouldBlockFn: () => {
-      if (!leaveDirty) {
-        return false
-      }
-      return !window.confirm('You have an unsaved drawing. Leave anyway?')
-    },
+  const { proceed, reset, status } = useBlocker({
+    shouldBlockFn: () => leaveDirty,
+    withResolver: true,
     enableBeforeUnload: leaveDirty,
   })
 
@@ -197,6 +194,17 @@ export const WorkflowEditor = ({
           onOverwrite={() => void onOverwrite()}
           onDiscard={() => void onDiscardRemote()}
           onCancel={onDismissConflict}
+        />
+      ) : null}
+      {status === 'blocked' ? (
+        <ConfirmDialog
+          title="Leave editor"
+          message="You have an unsaved drawing. Leave anyway?"
+          confirmLabel="Leave"
+          cancelLabel="Stay"
+          danger
+          onConfirm={proceed}
+          onCancel={reset}
         />
       ) : null}
     </div>

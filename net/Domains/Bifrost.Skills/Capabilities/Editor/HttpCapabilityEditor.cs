@@ -39,6 +39,21 @@ public sealed class HttpCapabilityEditor(
 
     readonly CapabilityEditorOptions _options = options.Value;
 
+    // Runs once when the singleton is constructed; warns that the command-only stub is in use.
+    readonly bool _stubWarned = WarnIfStubActive(logger, options.Value);
+
+    static bool WarnIfStubActive(ILogger<HttpCapabilityEditor> logger, CapabilityEditorOptions value)
+    {
+        if (string.IsNullOrWhiteSpace(value.BaseUrl) || string.IsNullOrWhiteSpace(value.ApiKey))
+        {
+            logger.LogWarning(
+                "Capability editor has no BaseUrl/ApiKey configured; the workshop chat is using the scripted command-only stub. Set CapabilityEditor__BaseUrl and CapabilityEditor__ApiKey for real generation."
+            );
+        }
+
+        return true;
+    }
+
     public Task<EditorTurn> Compose(
         EditorContext context,
         string userMessage,

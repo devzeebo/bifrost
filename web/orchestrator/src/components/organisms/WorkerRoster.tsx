@@ -21,7 +21,6 @@ export const WorkerRoster = ({ workers }: WorkerRosterProps) => (
               isAvailable={worker.isAvailable}
               freshness={worker.freshness}
               lastHeartbeatAt={worker.lastHeartbeatAt}
-              held={worker.held}
             />
           </li>
         ))}

@@ -3,7 +3,7 @@
 FROM clanker-cleanroom/base
 
 USER aur
-RUN yay -S --noconfirm --needed nodejs npm \
+RUN yay -Syu --noconfirm --needed nodejs npm \
   && yay -Scc --noconfirm
 
 USER root

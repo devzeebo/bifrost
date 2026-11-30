@@ -3,6 +3,7 @@ import {
   compareSkillVersions,
   getSkillVersion,
   listSkillVersions,
+  publishSkill,
   restoreSkillVersion,
 } from '../../capabilities/api'
 import { diffLines } from '../../capabilities/diff'
@@ -11,25 +12,30 @@ import type {
   SkillVersionDetail,
   SkillVersionSummary,
 } from '../../capabilities/types'
+import { ConfirmDialog } from '../molecules/ConfirmDialog'
 
 type DerivedSkillPanelProps = {
   readonly capabilityId: string
-  readonly hasPublishedSkill: boolean
+  readonly currentSkillVersionId: string | null
+  readonly publishedSkillVersionId: string | null
   readonly skillMarkdown: string
   readonly hasUnsavedSkillDraft: boolean
   readonly isSkillStale: boolean
   readonly skillStaleLayers: SkillStaleLayers
   readonly onRestored: () => Promise<void>
+  readonly onPublished: () => Promise<void>
 }
 
 export const DerivedSkillPanel = ({
   capabilityId,
-  hasPublishedSkill,
+  currentSkillVersionId,
+  publishedSkillVersionId,
   skillMarkdown,
   hasUnsavedSkillDraft,
   isSkillStale,
   skillStaleLayers,
   onRestored,
+  onPublished,
 }: DerivedSkillPanelProps) => {
   const [versions, setVersions] = useState<readonly SkillVersionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +47,27 @@ export const DerivedSkillPanel = ({
     readonly right: SkillVersionDetail
   } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null)
+  const [confirmPublish, setConfirmPublish] = useState(false)
+
+  const canPublish =
+    !busy &&
+    currentSkillVersionId !== null &&
+    !hasUnsavedSkillDraft &&
+    currentSkillVersionId !== publishedSkillVersionId
+
+  const publish = async () => {
+    setBusy(true)
+    try {
+      await publishSkill({ id: capabilityId })
+      await onPublished()
+      setError(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not publish skill')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const reload = async () => {
     try {
@@ -85,9 +112,6 @@ export const DerivedSkillPanel = ({
   }
 
   const restore = async (versionId: string) => {
-    if (!window.confirm('Restore this skill version as a new draft? History will not be rewritten.')) {
-      return
-    }
     setBusy(true)
     try {
       await restoreSkillVersion({ id: capabilityId, versionId })
@@ -108,11 +132,9 @@ export const DerivedSkillPanel = ({
       <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Derived skill</h2>
       <div className="flex flex-col gap-4 border border-line bg-surface px-5 py-6">
         <p className="text-sm text-muted">
-          {hasPublishedSkill
-            ? 'A skill version has been published for real work.'
-            : versions.length === 0
-              ? 'No derived skill yet. Ask chat to derive one from the criteria and evals.'
-              : 'Skill draft is one view of the agreement with ask, criteria, and evals. Ask chat to derive or re-derive; layer edits draft the skill in the same proposal. Versions below are read-only.'}
+          {versions.length === 0
+            ? 'No derived skill yet. Ask chat to derive one from the criteria and evals.'
+            : 'Skill draft is one view of the agreement with ask, criteria, and evals. Ask chat to derive or re-derive; layer edits draft the skill in the same proposal. Versions below are read-only.'}
         </p>
 
         {isSkillStale ? (
@@ -137,6 +159,29 @@ export const DerivedSkillPanel = ({
           </div>
         ) : null}
 
+        <div className="flex flex-col gap-3 border-t border-line pt-4">
+          <p className="text-xs tracking-[0.12em] text-muted uppercase">Publish</p>
+          <p className="text-sm text-muted">
+            {publishStatusText({
+              currentSkillVersionId,
+              publishedSkillVersionId,
+              hasUnsavedSkillDraft,
+            })}
+          </p>
+          <p className="text-xs text-muted">
+            Harness nodes that reference this capability without pinning a version run the
+            published skill.
+          </p>
+          <button
+            type="button"
+            className="self-start border border-signal-dim px-3 py-2 text-xs tracking-[0.12em] text-signal uppercase disabled:opacity-50"
+            disabled={!canPublish}
+            onClick={() => setConfirmPublish(true)}
+          >
+            Publish
+          </button>
+        </div>
+
         {versions.length > 0 ? (
           <ul className="flex flex-col gap-2">
             {versions.map((version) => (
@@ -157,7 +202,7 @@ export const DerivedSkillPanel = ({
                   type="button"
                   className="text-xs tracking-[0.12em] text-signal uppercase disabled:opacity-50"
                   disabled={busy}
-                  onClick={() => void restore(version.versionId)}
+                  onClick={() => setPendingRestoreId(version.versionId)}
                 >
                   Restore
                 </button>
@@ -256,6 +301,34 @@ export const DerivedSkillPanel = ({
           </div>
         ) : null}
       </div>
+      {confirmPublish ? (
+        <ConfirmDialog
+          title="Publish skill"
+          message="Harness nodes that use the latest published skill will run this saved version."
+          confirmLabel="Publish"
+          busy={busy}
+          onConfirm={() => {
+            setConfirmPublish(false)
+            void publish()
+          }}
+          onCancel={() => setConfirmPublish(false)}
+        />
+      ) : null}
+      {pendingRestoreId !== null ? (
+        <ConfirmDialog
+          title="Restore skill version"
+          message="Restore this skill version as a new draft? History will not be rewritten."
+          confirmLabel="Restore"
+          danger
+          busy={busy}
+          onConfirm={() => {
+            const versionId = pendingRestoreId
+            setPendingRestoreId(null)
+            void restore(versionId)
+          }}
+          onCancel={() => setPendingRestoreId(null)}
+        />
+      ) : null}
     </section>
   )
 }
@@ -266,6 +339,29 @@ const formatTimestamp = (value: string) => {
 }
 
 const shortId = (value: string) => value.slice(0, 8)
+
+const publishStatusText = (input: {
+  readonly currentSkillVersionId: string | null
+  readonly publishedSkillVersionId: string | null
+  readonly hasUnsavedSkillDraft: boolean
+}): string => {
+  const { currentSkillVersionId, publishedSkillVersionId, hasUnsavedSkillDraft } = input
+  if (currentSkillVersionId === null) {
+    return 'No saved skill yet. Save a skill draft before publishing.'
+  }
+  if (hasUnsavedSkillDraft) {
+    return publishedSkillVersionId === null
+      ? 'Not published. Save the draft before publishing.'
+      : `Published version ${shortId(publishedSkillVersionId)}. Save the draft before publishing a newer one.`
+  }
+  if (publishedSkillVersionId === null) {
+    return 'Not published. Harness nodes that use the latest published skill fail until you publish.'
+  }
+  if (publishedSkillVersionId === currentSkillVersionId) {
+    return `Published version ${shortId(publishedSkillVersionId)} is the current saved skill.`
+  }
+  return `Published version ${shortId(publishedSkillVersionId)}. A newer saved version is not published yet.`
+}
 
 const formatStaleLayers = (layers: SkillStaleLayers): string => {
   const parts: string[] = []

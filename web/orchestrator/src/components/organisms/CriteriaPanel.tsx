@@ -29,7 +29,8 @@ export const CriteriaPanel = ({
     <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Criteria</h2>
     {criteria.length === 0 ? (
       <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">
-        No criteria yet. Decompose the ask into independent, eval-backed criteria.
+        No criteria yet. Ask the workshop chat to draft independent, eval-backed criteria from the
+        ask.
       </p>
     ) : (
       <ul className="flex flex-col gap-3 border border-line bg-surface px-5 py-6">

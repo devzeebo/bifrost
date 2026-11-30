@@ -1,3 +1,4 @@
+import type { WorkflowDrawing, WorkflowNode, WorkflowPort } from '../workflows/types'
 import { fetchLedgerWorkItem, type LedgerWorkItem } from './ledgerWorkItem'
 import { TrackedWorkItemError } from './parse'
 import { fetchTrackedWorkItem } from './trackedWorkItem'
@@ -44,6 +45,86 @@ export type NodeExecutionRow = {
   readonly waitingOn: readonly WaitingConnection[]
 }
 
+/** Project provenance `issuedInputs` into the script-facing `data.inputs` shape. */
+export const executionInputsFromIssued = (issuedInputs: unknown): unknown => {
+  if (issuedInputs === null || issuedInputs === undefined) {
+    return issuedInputs ?? null
+  }
+  if (typeof issuedInputs !== 'object' || Array.isArray(issuedInputs)) {
+    return issuedInputs
+  }
+  const result: Record<string, unknown> = {}
+  for (const entry of Object.values(issuedInputs as Record<string, unknown>)) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue
+    }
+    const record = entry as Record<string, unknown>
+    const portName = record['portName']
+    if (typeof portName !== 'string') {
+      continue
+    }
+    result[portName] = record['value']
+  }
+  return result
+}
+
+type NamedPort = {
+  readonly id: string
+  readonly name: string
+}
+
+/** Project GUID-keyed `producedOutputs` into port-name keys for display. */
+export const executionOutputsFromProduced = (
+  producedOutputs: unknown,
+  ports: readonly NamedPort[],
+): unknown => {
+  if (producedOutputs === null || producedOutputs === undefined) {
+    return producedOutputs ?? null
+  }
+  if (typeof producedOutputs !== 'object' || Array.isArray(producedOutputs)) {
+    return producedOutputs
+  }
+  const namesById = new Map(ports.map((port) => [port.id, port.name]))
+  const result: Record<string, unknown> = {}
+  for (const [key, value] of Object.entries(producedOutputs as Record<string, unknown>)) {
+    result[namesById.get(key) ?? key] = value
+  }
+  return unwrapNameKeyedBareReturn(result, ports)
+}
+
+/**
+ * Older bare returns of `{ out: value }` stored the whole object on every port.
+ * When each port's value is that complete name map, peel one level for display.
+ */
+const unwrapNameKeyedBareReturn = (
+  remapped: Record<string, unknown>,
+  ports: readonly NamedPort[],
+): Record<string, unknown> => {
+  if (ports.length === 0) {
+    return remapped
+  }
+  const portNames = new Set(ports.map((port) => port.name))
+  const unwrapped: Record<string, unknown> = {}
+  for (const port of ports) {
+    const value = remapped[port.name]
+    if (!isPlainRecord(value)) {
+      return remapped
+    }
+    const keys = Object.keys(value)
+    if (keys.length === 0 || keys.some((key) => !portNames.has(key))) {
+      return remapped
+    }
+    if (!(port.name in value)) {
+      return remapped
+    }
+    unwrapped[port.name] = value[port.name]
+  }
+  return unwrapped
+}
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export type WorkflowSnapshotSummary = {
   readonly id: string
   readonly name: string
@@ -58,14 +139,17 @@ export type WorkflowSnapshotGraph = WorkflowSnapshotSummary & {
 type SnapshotPort = {
   readonly id: string
   readonly name: string
+  readonly schema: unknown
 }
 
 type SnapshotNode = {
   readonly id: string
   readonly name: string
   readonly style: string | null
+  readonly position: { readonly x: number; readonly y: number }
   readonly inputs: readonly SnapshotPort[]
   readonly outputs: readonly SnapshotPort[]
+  readonly definitionSpec: unknown
 }
 
 type SnapshotConnection = {
@@ -115,12 +199,21 @@ export const readWorkflowSnapshotGraph = (
       node.definition && typeof node.definition === 'object' && !Array.isArray(node.definition)
         ? (node.definition as Record<string, unknown>)
         : null
+    const position =
+      node.position && typeof node.position === 'object' && !Array.isArray(node.position)
+        ? (node.position as Record<string, unknown>)
+        : null
     nodes.push({
       id: node.id,
       name: node.name,
       style: typeof definition?.style === 'string' ? definition.style : null,
+      position: {
+        x: typeof position?.x === 'number' ? position.x : 0,
+        y: typeof position?.y === 'number' ? position.y : 0,
+      },
       inputs: readPorts(node.inputs),
       outputs: readPorts(node.outputs),
+      definitionSpec: definition?.spec ?? null,
     })
   }
 
@@ -236,6 +329,38 @@ export const fetchNodeExecutionsForRoot = async (
   return mergeBlockedRows(readWorkflowSnapshotGraph(metadata), issued)
 }
 
+export const snapshotToDrawing = (snapshot: WorkflowSnapshotGraph): WorkflowDrawing => ({
+  id: snapshot.id,
+  name: snapshot.name,
+  nodes: snapshot.nodes.map(snapshotNodeToDrawingNode),
+  connections: snapshot.connections.map((connection) => ({
+    id: connection.id,
+    outputPortId: connection.outputPortId,
+    inputPortId: connection.inputPortId,
+  })),
+})
+
+const snapshotNodeToDrawingNode = (node: SnapshotNode): WorkflowNode => ({
+  id: node.id,
+  name: node.name,
+  position: { x: node.position.x, y: node.position.y },
+  inputs: node.inputs.map(snapshotPortToDrawingPort),
+  outputs: node.outputs.map(snapshotPortToDrawingPort),
+  definition:
+    node.style === null
+      ? null
+      : {
+          style: node.style,
+          spec: node.definitionSpec,
+        },
+})
+
+const snapshotPortToDrawingPort = (port: SnapshotPort): WorkflowPort => ({
+  id: port.id,
+  name: port.name,
+  schema: port.schema,
+})
+
 export const mergeBlockedRows = (
   snapshot: WorkflowSnapshotGraph | null,
   issued: readonly NodeExecutionRow[],
@@ -314,7 +439,11 @@ const readPorts = (raw: unknown): readonly SnapshotPort[] => {
     }
     const port = entry as Record<string, unknown>
     if (typeof port.id === 'string' && typeof port.name === 'string') {
-      ports.push({ id: port.id, name: port.name })
+      ports.push({
+        id: port.id,
+        name: port.name,
+        schema: port.schema ?? true,
+      })
     }
   }
   return ports

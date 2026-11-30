@@ -16,6 +16,27 @@ export const WORK_ITEM_OUTPUT_SCHEMA = {
 
 export const WORK_ITEM_METADATA_WORKFLOW_ID_KEY = 'workflowId'
 
+export const BIFROST_NODE_IMAGE = 'bifrost/node'
+
+export const SCRIPT_IMAGES = [BIFROST_NODE_IMAGE] as const
+
+export type SkillRef = {
+  readonly capabilityId: string
+  readonly skillVersionId?: string
+}
+
+export type ScriptSpecFields = {
+  readonly image: string
+  readonly body: string
+}
+
+export type HarnessSpecFields = {
+  /** The node's main prompt. Its SKILL.md is the agent's primary instructions. */
+  readonly primarySkill: SkillRef | null
+  /** Supporting skills, appended after the primary skill. */
+  readonly skills: readonly SkillRef[]
+}
+
 export const isWorkItemInputNode = (node: WorkflowNode): boolean =>
   node.definition?.style === WORK_ITEM_INPUT_STYLE
 
@@ -79,7 +100,7 @@ export const createBlankNode = (input: {
     outputs: [blankPort(outputPortId, 'out')],
     definition: {
       style: 'script',
-      spec: { image: 'bifrost/node', body: '' },
+      spec: buildScriptSpec({ image: BIFROST_NODE_IMAGE, body: '' }),
     },
   }
 }
@@ -89,6 +110,22 @@ export const blankPort = (id: string, name: string): WorkflowPort => ({
   name,
   schema: true,
 })
+
+/** Next free port label: `in`, `in2`, `in3`, … */
+export const nextUniquePortName = (
+  base: string,
+  existing: readonly { readonly name: string }[],
+): string => {
+  const taken = new Set(existing.map((port) => port.name))
+  if (!taken.has(base)) {
+    return base
+  }
+  let n = 2
+  while (taken.has(`${base}${n}`)) {
+    n += 1
+  }
+  return `${base}${n}`
+}
 
 export const upsertNode = (
   drawing: WorkflowDrawing,
@@ -224,17 +261,95 @@ export const findPortOwner = (
   return null
 }
 
-export const parseDefinitionSpecText = (text: string): unknown => {
-  const trimmed = text.trim()
-  if (trimmed === '') {
+const readSkillRef = (entry: unknown): SkillRef | null => {
+  if (!isRecord(entry) || typeof entry.capabilityId !== 'string' || entry.capabilityId === '') {
     return null
   }
-  return JSON.parse(trimmed) as unknown
+  const skillVersionId =
+    typeof entry.skillVersionId === 'string' && entry.skillVersionId !== ''
+      ? entry.skillVersionId
+      : undefined
+  return { capabilityId: entry.capabilityId, ...(skillVersionId ? { skillVersionId } : {}) }
 }
 
-export const definitionSpecText = (definition: NodeDefinition | null): string => {
-  if (!definition || definition.spec === null || definition.spec === undefined) {
-    return ''
+export const readSkills = (spec: unknown): readonly SkillRef[] => {
+  if (!isRecord(spec) || !Array.isArray(spec.skills)) {
+    return []
   }
-  return JSON.stringify(definition.spec, null, 2)
+  return spec.skills.flatMap((entry) => {
+    const skill = readSkillRef(entry)
+    return skill ? [skill] : []
+  })
 }
+
+export const readScriptSpec = (spec: unknown): ScriptSpecFields => {
+  const record = isRecord(spec) ? spec : null
+  const image =
+    record && typeof record.image === 'string' && record.image !== ''
+      ? record.image
+      : BIFROST_NODE_IMAGE
+  const body = record && typeof record.body === 'string' ? record.body : ''
+  return { image, body }
+}
+
+export const buildScriptSpec = (fields: {
+  readonly image: string
+  readonly body: string
+}): Record<string, unknown> => ({
+  image: fields.image || BIFROST_NODE_IMAGE,
+  body: fields.body,
+})
+
+export const readHarnessSpec = (spec: unknown): HarnessSpecFields => {
+  const record = isRecord(spec) ? spec : null
+  const primarySkill = record ? readSkillRef(record.primarySkill) : null
+  return { primarySkill, skills: readSkills(spec) }
+}
+
+export const buildHarnessSpec = (fields: {
+  readonly primarySkill: SkillRef | null
+  readonly skills: readonly SkillRef[]
+}): Record<string, unknown> => {
+  const spec: Record<string, unknown> = {}
+  const [primary] = serializeSkills(fields.primarySkill ? [fields.primarySkill] : []) ?? []
+  if (primary) {
+    spec.primarySkill = primary
+  }
+  const skills = serializeSkills(fields.skills)
+  if (skills) {
+    spec.skills = skills
+  }
+  return spec
+}
+
+/** A fresh definition for the style; only harness nodes carry skills. */
+export const definitionForStyle = (style: string): NodeDefinition => {
+  if (style === 'harness') {
+    return {
+      style: 'harness',
+      spec: buildHarnessSpec({ primarySkill: null, skills: [] }),
+    }
+  }
+  return {
+    style: 'script',
+    spec: buildScriptSpec({ image: BIFROST_NODE_IMAGE, body: '' }),
+  }
+}
+
+const serializeSkills = (skills: readonly SkillRef[]): readonly SkillRef[] | null => {
+  const normalized = skills.flatMap((skill) => {
+    if (skill.capabilityId === '') {
+      return []
+    }
+    return [
+      {
+        capabilityId: skill.capabilityId,
+        ...(skill.skillVersionId ? { skillVersionId: skill.skillVersionId } : {}),
+      },
+    ]
+  })
+  return normalized.length === 0 ? null : normalized
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value)

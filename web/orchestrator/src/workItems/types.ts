@@ -22,6 +22,22 @@ export type WorkItemRun = {
   readonly position: number
   readonly createdAt: string
   readonly outcome: RunOutcome | null
+  readonly outcomeReason: string | null
+}
+
+export type RunExecutionLogs = {
+  readonly style: string | null
+  readonly exitCode: number | null
+  readonly stdout: string
+  readonly stderr: string
+  readonly transcript: string | null
+  readonly transcriptTruncated: boolean
+}
+
+export type WorkItemRunDetail = WorkItemRun & {
+  readonly data: unknown
+  readonly metadata: Readonly<Record<string, unknown>>
+  readonly execution: RunExecutionLogs | null
 }
 
 export const isActiveStatus = (

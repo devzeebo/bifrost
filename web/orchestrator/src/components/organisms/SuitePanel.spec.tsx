@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
 import type { CriterionSnapshot, EvalSnapshot } from '../../capabilities/types'
@@ -66,14 +66,14 @@ describe('SuitePanel', () => {
   test('retiring the last eval confirms uncovering', {
     given: {
       one_covered_and_one_uncovered_criterion,
-      confirm_returns_true,
     },
     when: {
       the_panel_renders,
       retire_is_clicked,
+      confirm_warned_about_last_eval,
+      retire_is_confirmed,
     },
     then: {
-      confirm_warned_about_last_eval,
       retire_was_called,
     },
   })
@@ -103,7 +103,6 @@ type Context = {
   onRunCase?: Parameters<typeof SuitePanel>[0]['onRunCase']
   onRunSuite?: Parameters<typeof SuitePanel>[0]['onRunSuite']
   suiteSummary?: Parameters<typeof SuitePanel>[0]['suiteSummary']
-  confirmSpy: ReturnType<typeof vi.spyOn>
 }
 
 function reset_page(this: Context) {
@@ -121,8 +120,6 @@ function reset_page(this: Context) {
   this.onRunCase = undefined
   this.onRunSuite = undefined
   this.suiteSummary = undefined
-  this.confirmSpy?.mockRestore()
-  this.confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
 }
 
 function run_handlers_are_provided(this: Context) {
@@ -172,10 +169,6 @@ function one_covered_and_one_uncovered_criterion(this: Context) {
       ],
     },
   ]
-}
-
-function confirm_returns_true(this: Context) {
-  this.confirmSpy.mockReturnValue(true)
 }
 
 function the_panel_renders(this: Context) {
@@ -229,10 +222,15 @@ function retire_is_clicked() {
   fireEvent.click(screen.getByRole('button', { name: 'Retire' }))
 }
 
+function retire_is_confirmed() {
+  const dialog = screen.getByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Retire' }))
+}
+
 function decomposition_invitation_is_shown() {
   expect(
     screen.getByText(
-      'No criteria yet. Decompose the ask into independent, eval-backed criteria.',
+      'No criteria yet. Ask the workshop chat to draft independent, eval-backed criteria from the ask.',
     ),
   ).toBeInTheDocument()
 }
@@ -286,10 +284,10 @@ function amend_was_called_with_human_review(this: Context) {
   )
 }
 
-function confirm_warned_about_last_eval(this: Context) {
-  expect(this.confirmSpy).toHaveBeenCalledWith(
-    expect.stringContaining('last eval behind its criterion'),
-  )
+function confirm_warned_about_last_eval() {
+  expect(
+    screen.getByText(/last eval behind its criterion/),
+  ).toBeInTheDocument()
 }
 
 function retire_was_called(this: Context) {

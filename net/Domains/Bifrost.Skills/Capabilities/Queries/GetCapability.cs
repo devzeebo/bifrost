@@ -59,6 +59,7 @@ public static class GetCapabilityHandler
             SkillMarkdown = item.SkillMarkdown,
             CurrentCapabilityVersionId = item.CurrentCapabilityVersionId,
             CurrentSkillVersionId = item.CurrentSkillVersionId,
+            PublishedSkillVersionId = item.PublishedSkillVersionId,
             DerivedAgainstCapabilityVersionId = item.DerivedAgainstCapabilityVersionId,
             DerivedAgainstSuiteRunId = item.DerivedAgainstSuiteRunId,
             HasUnsavedCapabilityDraft = item.HasUnsavedCapabilityDraft,

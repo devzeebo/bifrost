@@ -1,4 +1,11 @@
-import type { TrackedWorkItem, TrackedWorkItemStatus, WorkItemRun, RunOutcome } from './types'
+import type {
+  TrackedWorkItem,
+  TrackedWorkItemStatus,
+  WorkItemRun,
+  WorkItemRunDetail,
+  RunExecutionLogs,
+  RunOutcome,
+} from './types'
 
 export class TrackedWorkItemError extends Error {
   readonly status: number | undefined
@@ -66,6 +73,7 @@ export const parseWorkItemRun = (value: unknown): WorkItemRun => {
   const position = value['position']
   const createdAt = value['createdAt']
   const outcome = value['outcome']
+  const outcomeReason = value['outcomeReason']
   if (
     typeof id !== 'string' ||
     typeof workItemId !== 'string' ||
@@ -79,12 +87,61 @@ export const parseWorkItemRun = (value: unknown): WorkItemRun => {
       throw new TrackedWorkItemError('Run outcome was invalid')
     }
   }
+  if (
+    outcomeReason !== undefined &&
+    outcomeReason !== null &&
+    typeof outcomeReason !== 'string'
+  ) {
+    throw new TrackedWorkItemError('Run outcome reason was invalid')
+  }
   return {
     id,
     workItemId,
     position,
     createdAt,
     outcome: typeof outcome === 'string' ? (outcome as RunOutcome) : null,
+    outcomeReason: typeof outcomeReason === 'string' ? outcomeReason : null,
+  }
+}
+
+export const parseWorkItemRunDetail = (value: unknown): WorkItemRunDetail => {
+  const run = parseWorkItemRun(value)
+  if (!isRecord(value)) {
+    throw new TrackedWorkItemError('Run detail was not an object')
+  }
+  const metadata =
+    isRecord(value['metadata']) && !Array.isArray(value['metadata'])
+      ? (value['metadata'] as Record<string, unknown>)
+      : {}
+  return {
+    ...run,
+    data: value['data'] ?? null,
+    metadata,
+    execution: parseExecutionLogs(value['data']),
+  }
+}
+
+const parseExecutionLogs = (data: unknown): RunExecutionLogs | null => {
+  if (!isRecord(data)) {
+    return null
+  }
+  const execution = data['execution']
+  if (!isRecord(execution)) {
+    return null
+  }
+  const stdout = execution['stdout']
+  const stderr = execution['stderr']
+  const transcript = execution['transcript']
+  const style = execution['style']
+  const exitCode = execution['exitCode']
+  const transcriptTruncated = execution['transcriptTruncated']
+  return {
+    style: typeof style === 'string' ? style : null,
+    exitCode: typeof exitCode === 'number' ? exitCode : null,
+    stdout: typeof stdout === 'string' ? stdout : '',
+    stderr: typeof stderr === 'string' ? stderr : '',
+    transcript: typeof transcript === 'string' ? transcript : null,
+    transcriptTruncated: transcriptTruncated === true,
   }
 }
 

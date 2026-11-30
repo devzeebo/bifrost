@@ -1237,6 +1237,53 @@ public class WorkflowTests
     }
 
     [Fact]
+    public async Task save_drops_skills_from_script_nodes()
+    {
+        var client = _factory.CreateClient();
+        var workflowId = Guid.NewGuid();
+        var nodeId = Guid.NewGuid();
+
+        await CreateEmpty(client, workflowId);
+
+        (
+            await Post(
+                client,
+                "/save-workflow",
+                new
+                {
+                    id = workflowId,
+                    name = "draft",
+                    expectedVersion = 1L,
+                    nodes = WithEntry(new
+                        {
+                            id = nodeId,
+                            name = "script-with-skills",
+                            position = new { x = 0, y = 0 },
+                            inputs = Array.Empty<object>(),
+                            outputs = Array.Empty<object>(),
+                            definition = new
+                            {
+                                style = "script",
+                                spec = new
+                                {
+                                    image = "bifrost/node",
+                                    body = "x",
+                                    skills = new[] { new { capabilityId = Guid.NewGuid() } },
+                                },
+                            },
+                        }),
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var got = await Query<GetWorkflowApi.Response>(client, $"/get-workflow/{workflowId}");
+        got.ShouldNotBeNull();
+        var spec = got.Nodes.Single(n => n.Id == nodeId).Definition!.Spec!.AsObject();
+        spec.ContainsKey("skills").ShouldBeFalse();
+        spec["body"]!.GetValue<string>().ShouldBe("x");
+    }
+
+    [Fact]
     public async Task create_seeds_work_item_input_when_nodes_empty()
     {
         var client = _factory.CreateClient();

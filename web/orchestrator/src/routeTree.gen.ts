@@ -16,6 +16,7 @@ import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as SkillsIndexRouteImport } from './routes/skills.index'
 import { Route as SkillsCapabilityIdRouteImport } from './routes/skills.$capabilityId'
 import { Route as SkillsNewRouteImport } from './routes/skills.new'
+import { Route as WorkItemsIndexRouteImport } from './routes/work-items.index'
 import { Route as WorkItemsWorkItemIdRouteImport } from './routes/work-items.$workItemId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
 import { Route as WorkflowsWorkflowIdRouteImport } from './routes/workflows.$workflowId'
@@ -56,6 +57,11 @@ const SkillsNewRoute = SkillsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => SkillsRoute,
 } as any)
+const WorkItemsIndexRoute = WorkItemsIndexRouteImport.update({
+  id: '/work-items/',
+  path: '/work-items/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WorkItemsWorkItemIdRoute = WorkItemsWorkItemIdRouteImport.update({
   id: '/work-items/$workItemId',
   path: '/work-items/$workItemId',
@@ -88,6 +94,7 @@ export interface FileRoutesByFullPath {
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/skills/': typeof SkillsIndexRoute
+  '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
 export interface FileRoutesByTo {
@@ -99,6 +106,7 @@ export interface FileRoutesByTo {
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/skills': typeof SkillsIndexRoute
+  '/work-items': typeof WorkItemsIndexRoute
   '/workflows': typeof WorkflowsIndexRoute
 }
 export interface FileRoutesById {
@@ -113,6 +121,7 @@ export interface FileRoutesById {
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/skills/': typeof SkillsIndexRoute
+  '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
 export interface FileRouteTypes {
@@ -128,6 +137,7 @@ export interface FileRouteTypes {
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/skills/'
+    | '/work-items/'
     | '/workflows/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -139,6 +149,7 @@ export interface FileRouteTypes {
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/skills'
+    | '/work-items'
     | '/workflows'
   id:
     | '__root__'
@@ -152,6 +163,7 @@ export interface FileRouteTypes {
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/skills/'
+    | '/work-items/'
     | '/workflows/'
   fileRoutesById: FileRoutesById
 }
@@ -161,6 +173,7 @@ export interface RootRouteChildren {
   UsageRoute: typeof UsageRoute
   WorkflowsRoute: typeof WorkflowsRouteWithChildren
   WorkItemsWorkItemIdRoute: typeof WorkItemsWorkItemIdRoute
+  WorkItemsIndexRoute: typeof WorkItemsIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -213,6 +226,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/skills/new'
       preLoaderRoute: typeof SkillsNewRouteImport
       parentRoute: typeof SkillsRoute
+    }
+    '/work-items/': {
+      id: '/work-items/'
+      path: '/work-items'
+      fullPath: '/work-items/'
+      preLoaderRoute: typeof WorkItemsIndexRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/work-items/$workItemId': {
       id: '/work-items/$workItemId'
@@ -282,6 +302,7 @@ const rootRouteChildren: RootRouteChildren = {
   UsageRoute: UsageRoute,
   WorkflowsRoute: WorkflowsRouteWithChildren,
   WorkItemsWorkItemIdRoute: WorkItemsWorkItemIdRoute,
+  WorkItemsIndexRoute: WorkItemsIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

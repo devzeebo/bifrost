@@ -19,6 +19,7 @@ public sealed record ExecuteHarness
 public static class ExecuteHarnessHandler
 {
     public const string BifrostNodeImage = "bifrost/node";
+    const int TranscriptByteCap = 256 * 1024;
 
     public static async Task Handle(
         ExecuteHarness command,
@@ -427,15 +428,25 @@ public static class ExecuteHarnessHandler
         CancellationToken cancellationToken
     )
     {
-        IReadOnlyList<SkillRef> refs;
+        SkillRef? primaryRef;
+        IReadOnlyList<SkillRef> supportingRefs;
         try
         {
-            refs = SkillRefReader.ReadFromNodeSpec(data);
+            primaryRef = SkillRefReader.ReadPrimarySkillFromNodeSpec(data);
+            supportingRefs = SkillRefReader.ReadFromNodeSpec(data);
         }
         catch (Exception ex)
         {
             return $"failed to place skill documents: {ex.Message}";
         }
+
+        // The primary skill is resolved first so its document is documents[0] when present.
+        var refs = new List<SkillRef>(supportingRefs.Count + 1);
+        if (primaryRef is { } primary)
+        {
+            refs.Add(primary);
+        }
+        refs.AddRange(supportingRefs);
 
         var documents = new List<SkillDocument>(refs.Count);
         foreach (var skillRef in refs)
@@ -469,26 +480,63 @@ public static class ExecuteHarnessHandler
             versionByCapability[document.CapabilityId] = document.VersionId;
         }
 
+        // The primary skill is the node's main prompt and lives apart from supporting skills.
+        // Supporting entries for the same capability are already covered by the primary write.
+        SkillDocument? primaryDocument = primaryRef is null ? null : documents[0];
+        if (primaryDocument is { } primaryDoc)
+        {
+            var primaryError = await WriteSkillDocument(
+                    Path.Combine(workspace, "primary"),
+                    primaryDoc,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            if (primaryError is not null)
+            {
+                return primaryError;
+            }
+        }
+
         foreach (var document in documents)
         {
-            var dir = Path.Combine(workspace, "skills", document.CapabilityId.ToString("D"));
-            try
+            if (primaryDocument is { } p && p.CapabilityId == document.CapabilityId)
             {
-                Directory.CreateDirectory(dir);
-                await File.WriteAllTextAsync(
-                        Path.Combine(dir, "SKILL.md"),
-                        document.Markdown,
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
+                continue;
             }
-            catch (Exception ex)
+
+            var dir = Path.Combine(workspace, "skills", document.CapabilityId.ToString("D"));
+            var error = await WriteSkillDocument(dir, document, cancellationToken)
+                .ConfigureAwait(false);
+            if (error is not null)
             {
-                return $"failed to place skill documents: could not write skill '{document.CapabilityId:D}': {ex.Message}";
+                return error;
             }
         }
 
         return null;
+    }
+
+    static async Task<string?> WriteSkillDocument(
+        string dir,
+        SkillDocument document,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(
+                    Path.Combine(dir, "SKILL.md"),
+                    document.Markdown,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"failed to place skill documents: could not write skill '{document.CapabilityId:D}': {ex.Message}";
+        }
     }
 
     static string PrepareWorkspace(string baseDirectory, Guid runId)
@@ -517,6 +565,9 @@ public static class ExecuteHarnessHandler
         CancellationToken cancellationToken
     )
     {
+        await RecordExecution(bus, command, actor, style, result, workspace, cancellationToken)
+            .ConfigureAwait(false);
+
         if (result.TimedOut)
         {
             await Fail(
@@ -709,6 +760,102 @@ public static class ExecuteHarnessHandler
         }
 
         return reason;
+    }
+
+    static async Task RecordExecution(
+        IBifrostBus bus,
+        ExecuteHarness command,
+        string actor,
+        string style,
+        HarnessProcessResult result,
+        string workspace,
+        CancellationToken cancellationToken
+    )
+    {
+        var (transcript, truncated) = await TryReadTranscript(workspace, cancellationToken)
+            .ConfigureAwait(false);
+        var execution = new JsonObject
+        {
+            ["style"] = style,
+            ["exitCode"] = result.ExitCode,
+            ["stdout"] = result.StandardOutput,
+            ["stderr"] = result.StandardError,
+            ["transcriptTruncated"] = truncated,
+        };
+        if (transcript is not null)
+        {
+            execution["transcript"] = transcript;
+        }
+
+        try
+        {
+            await bus.Request<ReplaceRunDataApi.Command, Unit>(
+                    new ReplaceRunDataApi.Command
+                    {
+                        Id = command.RunId,
+                        Actor = actor,
+                        Reason = "record execution logs",
+                        Data = new JsonObject { ["execution"] = execution },
+                        Expected = new JsonObject { ["outcome"] = null },
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Prefer reporting the run outcome over blocking when log persistence fails.
+        }
+    }
+
+    static async Task<(string? Text, bool Truncated)> TryReadTranscript(
+        string workspace,
+        CancellationToken cancellationToken
+    )
+    {
+        var transcriptsDir = Path.Combine(workspace, "transcripts");
+        if (!Directory.Exists(transcriptsDir))
+        {
+            return (null, false);
+        }
+
+        string? latest = null;
+        DateTime latestWrite = DateTime.MinValue;
+        foreach (var path in Directory.EnumerateFiles(transcriptsDir, "*.jsonl"))
+        {
+            var write = File.GetLastWriteTimeUtc(path);
+            if (latest is null || write >= latestWrite)
+            {
+                latest = path;
+                latestWrite = write;
+            }
+        }
+
+        if (latest is null)
+        {
+            return (null, false);
+        }
+
+        await using var stream = new FileStream(
+            latest,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite
+        );
+        var maxBytes = TranscriptByteCap;
+        var buffer = new byte[maxBytes + 1];
+        var read = await stream
+            .ReadAsync(buffer.AsMemory(0, buffer.Length), cancellationToken)
+            .ConfigureAwait(false);
+        if (read == 0)
+        {
+            return ("", false);
+        }
+
+        var truncated = read > maxBytes;
+        var textBytes = truncated ? maxBytes : read;
+        var text = Encoding.UTF8.GetString(buffer, 0, textBytes);
+        return (text, truncated);
     }
 
     static async Task Fail(

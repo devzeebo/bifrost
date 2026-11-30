@@ -1,5 +1,6 @@
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.TrackedWorkItems.Events;
+using JasperFx.Events;
 using Marten.Events.Aggregation;
 
 namespace Bifrost.TrackedWorkItems.Projections;
@@ -14,6 +15,10 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         public int HoldCount { get; init; }
         // Null = pre-upgrade doc (dispatch); false = attached root (skip).
         public bool? ScheduleDispatch { get; init; }
+        // Null = top-level / pre-upgrade; set = node execution of that root.
+        public Guid? RootWorkItemId { get; init; }
+        public DateTimeOffset? CompletedAt { get; init; }
+        public bool Hidden { get; init; }
     }
 
     public Model Create(TrackedWorkItemCreated e) =>
@@ -24,6 +29,8 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
             HolderId = null,
             HoldCount = 0,
             ScheduleDispatch = e.ScheduleDispatch,
+            RootWorkItemId = e.RootWorkItemId,
+            CompletedAt = null,
         };
 
     public Model Apply(TrackedWorkItemClaimed e, Model view) =>
@@ -59,18 +66,20 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
             Status = TrackedWorkItemStatuses.Running,
         };
 
-    public Model Apply(TrackedWorkItemSucceeded _, Model view) =>
+    public Model Apply(IEvent<TrackedWorkItemSucceeded> e, Model view) =>
         view with
         {
             Status = TrackedWorkItemStatuses.Succeeded,
             HolderId = null,
+            CompletedAt = e.Timestamp,
         };
 
-    public Model Apply(TrackedWorkItemFailed _, Model view) =>
+    public Model Apply(IEvent<TrackedWorkItemFailed> e, Model view) =>
         view with
         {
             Status = TrackedWorkItemStatuses.Failed,
             HolderId = null,
+            CompletedAt = e.Timestamp,
         };
 
     public Model Apply(TrackedWorkItemReleased _, Model view) =>
@@ -78,12 +87,20 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Pending,
             HolderId = null,
+            CompletedAt = null,
         };
 
-    public Model Apply(TrackedWorkItemCanceled _, Model view) =>
+    public Model Apply(IEvent<TrackedWorkItemCanceled> e, Model view) =>
         view with
         {
             Status = TrackedWorkItemStatuses.Canceled,
             HolderId = null,
+            CompletedAt = e.Timestamp,
+        };
+
+    public Model Apply(TrackedWorkItemHidden _, Model view) =>
+        view with
+        {
+            Hidden = true,
         };
 }

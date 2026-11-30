@@ -10,6 +10,7 @@ public class Capability
     public string SkillMarkdown { get; set; } = "";
     public Guid? CurrentCapabilityVersionId { get; set; }
     public Guid? CurrentSkillVersionId { get; set; }
+    public Guid? PublishedSkillVersionId { get; set; }
     public Guid? DerivedAgainstCapabilityVersionId { get; set; }
     public Guid? DerivedAgainstSuiteRunId { get; set; }
     public List<CriterionSnapshot> Criteria { get; set; } = [];
@@ -92,6 +93,11 @@ public class Capability
         SkillMarkdown = e.Snapshot.Markdown;
         DerivedAgainstCapabilityVersionId = e.Snapshot.DerivedAgainstCapabilityVersionId;
         DerivedAgainstSuiteRunId = e.Snapshot.DerivedAgainstSuiteRunId;
+    }
+
+    public void Apply(SkillPublished e)
+    {
+        PublishedSkillVersionId = e.VersionId;
     }
 
     public void Apply(CapabilityRestored e)

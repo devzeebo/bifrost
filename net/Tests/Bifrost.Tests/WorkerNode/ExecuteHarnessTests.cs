@@ -32,6 +32,9 @@ public class ExecuteHarnessTests
         );
 
         ctx.Bus.Requests.OfType<StartTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+        var logs = ctx.Bus.Requests.OfType<ReplaceRunDataApi.Command>().ShouldHaveSingleItem();
+        logs.Data!["execution"]!["style"]!.GetValue<string>().ShouldBe("harness");
+        logs.Data!["execution"]!["exitCode"]!.GetValue<int>().ShouldBe(0);
         ctx.Bus.Published.OfType<SucceedRunApi.Command>().ShouldHaveSingleItem();
         ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
         ctx.Accepts.GetState(ctx.Command.WorkItemId, ctx.Command.RunId)
@@ -39,7 +42,7 @@ public class ExecuteHarnessTests
     }
 
     [Fact]
-    public async Task exit_nonzero_publishes_fail_with_exit_code_without_log_blob()
+    public async Task exit_nonzero_records_stderr_then_fails_with_exit_code()
     {
         var ctx = Create(
             new HarnessProcessResult
@@ -64,9 +67,47 @@ public class ExecuteHarnessTests
             CancellationToken.None
         );
 
+        var logs = ctx.Bus.Requests.OfType<ReplaceRunDataApi.Command>().ShouldHaveSingleItem();
+        logs.Data!["execution"]!["stderr"]!.GetValue<string>().ShouldBe("boom");
+        logs.Data!["execution"]!["exitCode"]!.GetValue<int>().ShouldBe(3);
         var fail = ctx.Bus.Published.OfType<FailTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
         fail.Reason.ShouldContain("exited 3");
         fail.Reason.ShouldNotContain("boom");
+    }
+
+    [Fact]
+    public async Task records_transcript_jsonl_from_workspace()
+    {
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx.Runner.OnRun = () =>
+        {
+            var dir = Path.Combine(ctx.Runner.LastWorkingDirectory!, "transcripts");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(
+                Path.Combine(dir, "session.jsonl"),
+                "{\"type\":\"message\",\"role\":\"assistant\",\"content\":\"hi\"}\n"
+            );
+        };
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            ctx.Options,
+            ctx.DockerOptions,
+            CancellationToken.None
+        );
+
+        var logs = ctx.Bus.Requests.OfType<ReplaceRunDataApi.Command>().ShouldHaveSingleItem();
+        logs.Data!["execution"]!["transcript"]!
+            .GetValue<string>()
+            .ShouldContain("\"role\":\"assistant\"");
+        logs.Data!["execution"]!["transcriptTruncated"]!.GetValue<bool>().ShouldBeFalse();
     }
 
     [Fact]
@@ -467,6 +508,79 @@ public class ExecuteHarnessTests
     }
 
     [Fact]
+    public async Task primary_skill_is_materialized_apart_from_supporting_skills()
+    {
+        var primaryCapability = Guid.NewGuid();
+        var primaryVersion = Guid.NewGuid();
+        var supportCapability = Guid.NewGuid();
+        var supportVersion = Guid.NewGuid();
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx.Skills.Documents[(primaryCapability, primaryVersion)] = new SkillDocument(
+            primaryCapability,
+            primaryVersion,
+            "# Primary\n"
+        );
+        ctx.Skills.Documents[(supportCapability, supportVersion)] = new SkillDocument(
+            supportCapability,
+            supportVersion,
+            "# Support\n"
+        );
+        ctx.Bus.SeedWorkItemData(
+            ctx.Command.WorkItemId,
+            new JsonObject
+            {
+                ["node"] = new JsonObject
+                {
+                    ["style"] = "harness",
+                    ["spec"] = new JsonObject
+                    {
+                        ["primarySkill"] = new JsonObject
+                        {
+                            ["capabilityId"] = primaryCapability.ToString("D"),
+                            ["skillVersionId"] = primaryVersion.ToString("D"),
+                        },
+                        ["skills"] = new JsonArray
+                        {
+                            new JsonObject
+                            {
+                                ["capabilityId"] = supportCapability.ToString("D"),
+                                ["skillVersionId"] = supportVersion.ToString("D"),
+                            },
+                        },
+                    },
+                },
+            }
+        );
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            ctx.Options,
+            ctx.DockerOptions,
+            CancellationToken.None
+        );
+
+        var workspace = ctx.Runner.LastWorkingDirectory!;
+        (await File.ReadAllTextAsync(Path.Combine(workspace, "primary", "SKILL.md")))
+            .ShouldBe("# Primary\n");
+        (
+            await File.ReadAllTextAsync(
+                Path.Combine(workspace, "skills", supportCapability.ToString("D"), "SKILL.md")
+            )
+        ).ShouldBe("# Support\n");
+        Directory
+            .Exists(Path.Combine(workspace, "skills", primaryCapability.ToString("D")))
+            .ShouldBeFalse();
+        ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task conflicting_skill_versions_fail_before_write()
     {
         var capabilityId = Guid.NewGuid();
@@ -850,6 +964,7 @@ public class ExecuteHarnessTests
                     Position = 1,
                     CreatedAt = DateTimeOffset.UtcNow,
                     Outcome = null,
+                    OutcomeReason = null,
                     Data = new JsonObject(),
                     Metadata = new JsonObject(),
                 },
@@ -865,6 +980,7 @@ public class ExecuteHarnessTests
                 },
                 StartTrackedWorkItemApi.Command start => Start(start),
                 ReplaceWorkItemDataApi.Command replace => Replace(replace),
+                ReplaceRunDataApi.Command => Unit.Value,
                 GetCapabilityApi.Query => throw new NotSupportedException(
                     "use FakeSkillCache in unit tests"
                 ),

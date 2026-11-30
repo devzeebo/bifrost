@@ -26,15 +26,24 @@ try {
 
 const data = runSpec?.data ?? {}
 const inputs = data?.inputs ?? {}
+const primaryDir = path.join(workspace, 'primary')
 const skillsDir = path.join(workspace, 'skills')
 
+// The node's primary skill is its main prompt and leads the instructions.
+// Supporting skills follow in directory order.
 async function loadSkillInstructions() {
   const parts = []
+  try {
+    const primary = await readFile(path.join(primaryDir, 'SKILL.md'), 'utf8')
+    parts.push(`# Primary instructions\n\n${primary}`)
+  } catch {
+    // no primary skill on this node
+  }
   let entries
   try {
     entries = await readdir(skillsDir, { withFileTypes: true })
   } catch {
-    return ''
+    return parts.join('\n\n')
   }
   for (const entry of entries) {
     if (!entry.isDirectory()) {

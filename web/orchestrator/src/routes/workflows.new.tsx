@@ -52,6 +52,8 @@ const NewWorkflowPage = () => {
             await navigate({
               to: '/workflows/$workflowId',
               params: { workflowId },
+              // The editor's blocker still holds the pre-save dirty flag until the next render.
+              ignoreBlocker: true,
             })
           }
           return saved

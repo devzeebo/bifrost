@@ -46,8 +46,9 @@ export const CapabilityChatPanel = ({
         <div className="flex max-h-80 flex-col gap-3 overflow-y-auto">
           {messages.length === 0 ? (
             <p className="text-sm text-muted">
-              Ask to sharpen, split, or retire criteria, reword the ask, add evals, or rewrite the
-              skill. Changes arrive as proposals you apply or dismiss.
+              Ask the workshop to draft criteria from the ask, add evals for each criterion, or
+              derive the skill. Plain-language requests work; shortcuts like add criterion: … also
+              work. Changes arrive as proposals you apply or dismiss.
             </p>
           ) : (
             messages.map((message) => <ChatBubble key={message.id} message={message} />)

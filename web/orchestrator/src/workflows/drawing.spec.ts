@@ -2,9 +2,17 @@ import { describe, expect } from 'vitest'
 import test from 'vitest-gwt'
 import {
   addConnection,
+  BIFROST_NODE_IMAGE,
+  buildHarnessSpec,
+  buildScriptSpec,
+  definitionForStyle,
   emptyDrawing,
   isDrawingDirty,
   moveNode,
+  nextUniquePortName,
+  readHarnessSpec,
+  readScriptSpec,
+  readSkills,
   removeNode,
   removePort,
   snapshotDrawing,
@@ -99,6 +107,30 @@ describe('workflow drawing', () => {
     },
   })
 
+  test('nextUniquePortName uses the base when free', {
+    given: {
+      existing_ports_named_out_only,
+    },
+    when: {
+      picking_next_in_name,
+    },
+    then: {
+      next_port_name_is_in,
+    },
+  })
+
+  test('nextUniquePortName increments when the base is taken', {
+    given: {
+      existing_ports_named_in_and_in2,
+    },
+    when: {
+      picking_next_in_name,
+    },
+    then: {
+      next_port_name_is_in3,
+    },
+  })
+
   test('emptyDrawing seeds a work-item-input node', {
     given: {
       an_empty_drawing,
@@ -119,6 +151,69 @@ describe('workflow drawing', () => {
       drawing_has_only_the_work_item_input,
     },
   })
+
+  test('buildScriptSpec writes image and body only', {
+    when: {
+      building_a_script_spec,
+    },
+    then: {
+      script_spec_has_image_and_body_only,
+    },
+  })
+
+  test('readScriptSpec defaults missing fields', {
+    when: {
+      reading_an_empty_script_spec,
+    },
+    then: {
+      script_fields_use_defaults,
+    },
+  })
+
+  test('buildHarnessSpec omits empty primary skill and skills', {
+    when: {
+      building_an_empty_harness_spec,
+    },
+    then: {
+      harness_spec_is_empty_object,
+    },
+  })
+
+  test('buildHarnessSpec writes primary skill and supporting skills', {
+    when: {
+      building_a_harness_spec_with_primary_skill,
+    },
+    then: {
+      harness_spec_has_primary_skill_and_skills,
+    },
+  })
+
+  test('definitionForStyle to harness starts with an empty spec', {
+    when: {
+      switching_definition_to_harness,
+    },
+    then: {
+      harness_definition_is_empty,
+    },
+  })
+
+  test('definitionForStyle to script has default image and body and no skills', {
+    when: {
+      switching_definition_to_script,
+    },
+    then: {
+      script_definition_has_defaults_only,
+    },
+  })
+
+  test('readSkills ignores incomplete skill entries', {
+    when: {
+      reading_skills_with_invalid_entries,
+    },
+    then: {
+      only_valid_skills_remain,
+    },
+  })
 })
 
 type Context = {
@@ -128,10 +223,38 @@ type Context = {
   producer: WorkflowNode
   otherProducer: WorkflowNode
   consumer: WorkflowNode
+  previousSpec: unknown
+  builtSpec: Record<string, unknown>
+  scriptFields: ReturnType<typeof readScriptSpec>
+  harnessFields: ReturnType<typeof readHarnessSpec>
+  skills: ReturnType<typeof readSkills>
+  nextDefinition: ReturnType<typeof definitionForStyle>
+  existingPortNames: readonly { readonly name: string }[]
+  nextPortName: string
 }
 
 function an_empty_drawing(this: Context) {
   this.drawing = emptyDrawing('11111111-1111-1111-1111-111111111111')
+}
+
+function existing_ports_named_out_only(this: Context) {
+  this.existingPortNames = [{ name: 'out' }]
+}
+
+function existing_ports_named_in_and_in2(this: Context) {
+  this.existingPortNames = [{ name: 'in' }, { name: 'in2' }]
+}
+
+function picking_next_in_name(this: Context) {
+  this.nextPortName = nextUniquePortName('in', this.existingPortNames)
+}
+
+function next_port_name_is_in(this: Context) {
+  expect(this.nextPortName).toBe('in')
+}
+
+function next_port_name_is_in3(this: Context) {
+  expect(this.nextPortName).toBe('in3')
 }
 
 function removing_the_work_item_input(this: Context) {
@@ -286,4 +409,98 @@ function only_the_new_output_feeds_the_input(this: Context) {
 
 function no_connections_exist(this: Context) {
   expect(this.drawing.connections).toEqual([])
+}
+
+function building_a_script_spec(this: Context) {
+  this.builtSpec = buildScriptSpec({
+    image: BIFROST_NODE_IMAGE,
+    body: 'console.log(1)',
+  })
+}
+
+function script_spec_has_image_and_body_only(this: Context) {
+  expect(this.builtSpec).toEqual({
+    image: BIFROST_NODE_IMAGE,
+    body: 'console.log(1)',
+  })
+}
+
+function reading_an_empty_script_spec(this: Context) {
+  this.scriptFields = readScriptSpec(null)
+}
+
+function script_fields_use_defaults(this: Context) {
+  expect(this.scriptFields).toEqual({
+    image: BIFROST_NODE_IMAGE,
+    body: '',
+  })
+}
+
+function building_an_empty_harness_spec(this: Context) {
+  this.builtSpec = buildHarnessSpec({ primarySkill: null, skills: [] })
+}
+
+function harness_spec_is_empty_object(this: Context) {
+  expect(this.builtSpec).toEqual({})
+}
+
+function building_a_harness_spec_with_primary_skill(this: Context) {
+  this.builtSpec = buildHarnessSpec({
+    primarySkill: { capabilityId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+    skills: [
+      {
+        capabilityId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        skillVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      },
+    ],
+  })
+}
+
+function harness_spec_has_primary_skill_and_skills(this: Context) {
+  expect(this.builtSpec).toEqual({
+    primarySkill: { capabilityId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+    skills: [
+      {
+        capabilityId: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+        skillVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+      },
+    ],
+  })
+  expect(readHarnessSpec(this.builtSpec).primarySkill).toEqual({
+    capabilityId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+  })
+}
+
+function switching_definition_to_harness(this: Context) {
+  this.nextDefinition = definitionForStyle('harness')
+}
+
+function harness_definition_is_empty(this: Context) {
+  expect(this.nextDefinition).toEqual({ style: 'harness', spec: {} })
+}
+
+function switching_definition_to_script(this: Context) {
+  this.nextDefinition = definitionForStyle('script')
+}
+
+function script_definition_has_defaults_only(this: Context) {
+  expect(this.nextDefinition).toEqual({
+    style: 'script',
+    spec: { image: BIFROST_NODE_IMAGE, body: '' },
+  })
+}
+
+function reading_skills_with_invalid_entries(this: Context) {
+  this.skills = readSkills({
+    skills: [
+      { capabilityId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' },
+      { capabilityId: '' },
+      { skillVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb' },
+      'nope',
+    ],
+  })
+}
+
+function only_valid_skills_remain(this: Context) {
+  expect(this.skills).toEqual([{ capabilityId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }])
 }

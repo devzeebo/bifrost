@@ -1,10 +1,24 @@
 import { useEffect, useState } from 'react'
+import { createCapability, getCapability, listSkillVersions } from '../../capabilities/api'
+import type {
+  CapabilityDetail,
+  CapabilitySummary,
+  SkillVersionSummary,
+} from '../../capabilities/types'
+import { useCapabilityLibrary } from '../../capabilities/useCapabilityLibrary'
 import {
-  blankPort,
-  definitionSpecText,
+  BIFROST_NODE_IMAGE,
+  buildHarnessSpec,
+  buildScriptSpec,
+  definitionForStyle,
   isWorkItemInputNode,
-  parseDefinitionSpecText,
+  blankPort,
+  nextUniquePortName,
+  readHarnessSpec,
+  readScriptSpec,
+  SCRIPT_IMAGES,
   WORK_ITEM_OUTPUT_SCHEMA,
+  type SkillRef,
 } from '../../workflows/drawing'
 import type { WorkflowNode, WorkflowPort } from '../../workflows/types'
 
@@ -25,21 +39,26 @@ export const WorkflowNodePanel = ({
   onRemovePort,
   onDelete,
 }: WorkflowNodePanelProps) => {
-  const [specText, setSpecText] = useState('')
-  const [specError, setSpecError] = useState<string | null>(null)
   const [inputSchemaText, setInputSchemaText] = useState('true')
   const [inputSchemaError, setInputSchemaError] = useState<string | null>(null)
   const [schemaDrafts, setSchemaDrafts] = useState<Readonly<Record<string, string>>>({})
+  const [skillDrafts, setSkillDrafts] = useState<readonly SkillRef[]>([])
 
   const workItemInput = node !== null && isWorkItemInputNode(node)
+  const definitionStyle = node?.definition?.style ?? 'script'
+  const scriptFields = readScriptSpec(node?.definition?.spec)
+  const harnessFields = readHarnessSpec(node?.definition?.spec)
 
   useEffect(() => {
-    setSpecText(definitionSpecText(node?.definition ?? null))
-    setSpecError(null)
     setInputSchemaText(schemaText(readInputSchema(node)))
     setInputSchemaError(null)
     setSchemaDrafts({})
-  }, [node?.id, node?.definition])
+    if (node && !isWorkItemInputNode(node)) {
+      setSkillDrafts(readSkillsFromDefinition(node.definition ?? { style: 'script', spec: null }))
+    } else {
+      setSkillDrafts([])
+    }
+  }, [node?.id])
 
   useEffect(() => {
     if (!node) {
@@ -50,13 +69,13 @@ export const WorkflowNodePanel = ({
       onDraftDirty(inputSchemaText !== schemaText(readInputSchema(node)))
       return
     }
-    const specDirty = specText !== definitionSpecText(node.definition ?? null)
+    const hasIncompleteSkill = skillDrafts.some((skill) => skill.capabilityId === '')
     const schemaDirty = Object.entries(schemaDrafts).some(([portId, text]) => {
       const port = [...node.inputs, ...node.outputs].find((candidate) => candidate.id === portId)
       return port !== undefined && text !== schemaText(port.schema)
     })
-    onDraftDirty(specDirty || schemaDirty)
-  }, [node, onDraftDirty, schemaDrafts, specText, inputSchemaText, workItemInput])
+    onDraftDirty(hasIncompleteSkill || schemaDirty)
+  }, [node, onDraftDirty, schemaDrafts, inputSchemaText, workItemInput, skillDrafts])
 
   if (!node) {
     return (
@@ -79,27 +98,12 @@ export const WorkflowNodePanel = ({
   }
 
   const addPort = (kind: 'inputs' | 'outputs') => {
-    const label = kind === 'inputs' ? 'in' : 'out'
+    const base = kind === 'inputs' ? 'in' : 'out'
+    const label = nextUniquePortName(base, node[kind])
     onChange({
       ...node,
       [kind]: [...node[kind], blankPort(crypto.randomUUID(), label)],
     })
-  }
-
-  const applySpec = () => {
-    try {
-      const spec = parseDefinitionSpecText(specText)
-      setSpecError(null)
-      onChange({
-        ...node,
-        definition: {
-          style: node.definition?.style ?? 'script',
-          spec,
-        },
-      })
-    } catch {
-      setSpecError('Spec must be valid JSON.')
-    }
   }
 
   const applyInputSchema = () => {
@@ -119,6 +123,28 @@ export const WorkflowNodePanel = ({
     } catch {
       setInputSchemaError('Input schema must be valid JSON.')
     }
+  }
+
+  const commitSkills = (skills: readonly SkillRef[]) => {
+    setSkillDrafts(skills)
+    const current = readHarnessSpec(node.definition?.spec)
+    onChange({
+      ...node,
+      definition: {
+        style: 'harness',
+        spec: buildHarnessSpec({ primarySkill: current.primarySkill, skills }),
+      },
+    })
+  }
+
+  const commitPrimarySkill = (primarySkill: SkillRef | null) => {
+    onChange({
+      ...node,
+      definition: {
+        style: 'harness',
+        spec: buildHarnessSpec({ primarySkill, skills: skillDrafts }),
+      },
+    })
   }
 
   return (
@@ -175,17 +201,13 @@ export const WorkflowNodePanel = ({
           <label className="flex flex-col gap-2">
             <span className="text-xs tracking-[0.16em] text-muted uppercase">Definition style</span>
             <select
-              value={node.definition?.style ?? 'script'}
+              value={definitionStyle}
               disabled={disabled}
-              onChange={(event) =>
-                onChange({
-                  ...node,
-                  definition: {
-                    style: event.target.value,
-                    spec: node.definition?.spec ?? null,
-                  },
-                })
-              }
+              onChange={(event) => {
+                const next = definitionForStyle(event.target.value)
+                setSkillDrafts(readSkillsFromDefinition(next))
+                onChange({ ...node, definition: next })
+              }}
               className="border border-line bg-ink px-3 py-2 text-fg outline-none focus:border-signal-dim disabled:opacity-50"
             >
               <option value="script">script</option>
@@ -193,20 +215,80 @@ export const WorkflowNodePanel = ({
             </select>
           </label>
 
-          <label className="flex flex-col gap-2">
-            <span className="text-xs tracking-[0.16em] text-muted uppercase">
-              Definition spec (JSON)
-            </span>
-            <textarea
-              value={specText}
+          {definitionStyle === 'harness' ? (
+            <HarnessPrimarySkillEditor
+              key={node.id}
+              primarySkill={harnessFields.primarySkill}
+              nodeName={node.name}
               disabled={disabled}
-              onChange={(event) => setSpecText(event.target.value)}
-              onBlur={applySpec}
-              rows={8}
-              className="border border-line bg-ink px-3 py-2 font-mono text-xs text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+              onChange={commitPrimarySkill}
             />
-            {specError ? <p className="text-sm text-signal">{specError}</p> : null}
-          </label>
+          ) : (
+            <>
+              <label className="flex flex-col gap-2">
+                <span className="text-xs tracking-[0.16em] text-muted uppercase">Image</span>
+                <select
+                  value={
+                    SCRIPT_IMAGES.includes(
+                      scriptFields.image as (typeof SCRIPT_IMAGES)[number],
+                    )
+                      ? scriptFields.image
+                      : BIFROST_NODE_IMAGE
+                  }
+                  disabled={disabled}
+                  onChange={(event) =>
+                    onChange({
+                      ...node,
+                      definition: {
+                        style: 'script',
+                        spec: buildScriptSpec({
+                          image: event.target.value,
+                          body: scriptFields.body,
+                        }),
+                      },
+                    })
+                  }
+                  className="border border-line bg-ink px-3 py-2 text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+                >
+                  {SCRIPT_IMAGES.map((image) => (
+                    <option key={image} value={image}>
+                      {image}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="flex flex-col gap-2">
+                <span className="text-xs tracking-[0.16em] text-muted uppercase">Body</span>
+                <textarea
+                  value={scriptFields.body}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    onChange({
+                      ...node,
+                      definition: {
+                        style: 'script',
+                        spec: buildScriptSpec({
+                          image: scriptFields.image,
+                          body: event.target.value,
+                        }),
+                      },
+                    })
+                  }
+                  rows={10}
+                  className="border border-line bg-ink px-3 py-2 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+                />
+              </label>
+            </>
+          )}
+
+          {definitionStyle === 'harness' ? (
+            <WorkflowNodeSkillsEditor
+              skills={skillDrafts}
+              disabled={disabled}
+              onChange={commitSkills}
+            />
+          ) : null}
 
           <PortList
             title="Inputs"
@@ -235,6 +317,388 @@ export const WorkflowNodePanel = ({
         </>
       )}
     </aside>
+  )
+}
+
+type WorkflowNodeSkillsEditorProps = {
+  readonly skills: readonly SkillRef[]
+  readonly disabled: boolean
+  readonly onChange: (skills: readonly SkillRef[]) => void
+}
+
+const WorkflowNodeSkillsEditor = ({
+  skills,
+  disabled,
+  onChange,
+}: WorkflowNodeSkillsEditorProps) => {
+  const library = useCapabilityLibrary()
+  const capabilities = library.status === 'ready' ? library.items : []
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs tracking-[0.16em] text-muted uppercase">Skills</p>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange([...skills, { capabilityId: '' }])}
+          className="text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
+        >
+          Add
+        </button>
+      </div>
+      {library.status === 'loading' ? <p className="text-sm text-muted">Loading capabilities…</p> : null}
+      {library.status === 'error' ? <p className="text-sm text-signal">{library.message}</p> : null}
+      {skills.length === 0 ? <p className="text-sm text-muted">None</p> : null}
+      {skills.map((skill, index) => (
+        <SkillRefRow
+          key={`${skill.capabilityId}-${index}`}
+          skill={skill}
+          capabilities={capabilities}
+          disabled={disabled || library.status !== 'ready'}
+          onChange={(next) =>
+            onChange(skills.map((candidate, candidateIndex) => (candidateIndex === index ? next : candidate)))
+          }
+          onRemove={() => onChange(skills.filter((_, candidateIndex) => candidateIndex !== index))}
+        />
+      ))}
+    </div>
+  )
+}
+
+type SkillRefRowProps = {
+  readonly skill: SkillRef
+  readonly capabilities: readonly CapabilitySummary[]
+  readonly disabled: boolean
+  readonly onChange: (skill: SkillRef) => void
+  readonly onRemove: () => void
+}
+
+const SkillRefRow = ({
+  skill,
+  capabilities,
+  disabled,
+  onChange,
+  onRemove,
+}: SkillRefRowProps) => {
+  const { versions, error: versionsError } = useSkillVersions(skill.capabilityId)
+
+  const selectedCapability = capabilities.find((item) => item.id === skill.capabilityId)
+
+  return (
+    <div className="flex flex-col gap-2 border border-line px-3 py-3">
+      <div className="flex items-center justify-between gap-2">
+        <label className="flex w-full flex-col gap-1">
+          <span className="text-xs tracking-[0.16em] text-muted uppercase">Capability</span>
+          <select
+            value={skill.capabilityId}
+            disabled={disabled}
+            onChange={(event) =>
+              onChange({
+                capabilityId: event.target.value,
+              })
+            }
+            className="border border-line bg-ink px-2 py-1 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+          >
+            <option value="">Select capability</option>
+            {capabilities.map((capability) => (
+              <option key={capability.id} value={capability.id}>
+                {capability.name}
+                {capability.hasPublishedSkill ? '' : ' (never published)'}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onRemove}
+          className="shrink-0 self-end text-xs text-muted uppercase disabled:opacity-50"
+        >
+          Remove
+        </button>
+      </div>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs tracking-[0.16em] text-muted uppercase">Skill version</span>
+        <select
+          value={skill.skillVersionId ?? ''}
+          disabled={disabled || skill.capabilityId === ''}
+          onChange={(event) =>
+            onChange({
+              capabilityId: skill.capabilityId,
+              ...(event.target.value ? { skillVersionId: event.target.value } : {}),
+            })
+          }
+          className="border border-line bg-ink px-2 py-1 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+        >
+          <option value="">Latest published</option>
+          {versions.map((version) => (
+            <option key={version.versionId} value={version.versionId}>
+              Skill {version.versionId.slice(0, 8)} · {version.recordedAt}
+            </option>
+          ))}
+        </select>
+      </label>
+      {selectedCapability && !selectedCapability.hasPublishedSkill ? (
+        <p className="text-xs text-muted">This capability has never published a skill.</p>
+      ) : null}
+      {versionsError ? <p className="text-sm text-signal">{versionsError}</p> : null}
+    </div>
+  )
+}
+
+const useSkillVersions = (capabilityId: string) => {
+  const [versions, setVersions] = useState<readonly SkillVersionSummary[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (capabilityId === '') {
+      setVersions([])
+      setError(null)
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      try {
+        const items = await listSkillVersions(capabilityId)
+        if (!cancelled) {
+          setVersions(items)
+          setError(null)
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setVersions([])
+          setError(caught instanceof Error ? caught.message : 'Failed to load skill versions')
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [capabilityId])
+
+  return { versions, error }
+}
+
+type HarnessPrimarySkillEditorProps = {
+  readonly primarySkill: SkillRef | null
+  readonly nodeName: string
+  readonly disabled: boolean
+  readonly onChange: (primarySkill: SkillRef | null) => void
+}
+
+/**
+ * The node's main prompt. The primary skill's SKILL.md is the agent's primary
+ * instructions and its `ask` is the node's goal summary. Edits happen on the
+ * skill page, which hosts the AI chat editor.
+ */
+const HarnessPrimarySkillEditor = ({
+  primarySkill,
+  nodeName,
+  disabled,
+  onChange,
+}: HarnessPrimarySkillEditorProps) => {
+  const library = useCapabilityLibrary()
+  const capabilities = library.status === 'ready' ? library.items : []
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs tracking-[0.16em] text-muted uppercase">Primary skill</p>
+      {library.status === 'error' ? <p className="text-sm text-signal">{library.message}</p> : null}
+      {primarySkill ? (
+        <PrimarySkillCard
+          key={primarySkill.capabilityId}
+          skill={primarySkill}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      ) : (
+        <PrimarySkillPicker
+          nodeName={nodeName}
+          capabilities={capabilities}
+          disabled={disabled || library.status !== 'ready'}
+          onChoose={onChange}
+        />
+      )}
+    </div>
+  )
+}
+
+type PrimarySkillPickerProps = {
+  readonly nodeName: string
+  readonly capabilities: readonly CapabilitySummary[]
+  readonly disabled: boolean
+  readonly onChoose: (primarySkill: SkillRef) => void
+}
+
+const PrimarySkillPicker = ({ nodeName, capabilities, disabled, onChoose }: PrimarySkillPickerProps) => {
+  const [name, setName] = useState(nodeName)
+  const [goal, setGoal] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const create = async () => {
+    setSaving(true)
+    setError(null)
+    const id = crypto.randomUUID()
+    try {
+      await createCapability({ id, name: name.trim(), ask: goal.trim() })
+      onChoose({ capabilityId: id })
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Failed to create primary skill')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const inputClass =
+    'border border-line bg-ink px-2 py-1 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50'
+
+  return (
+    <div className="flex flex-col gap-3 border border-line px-3 py-3">
+      <p className="text-sm text-muted">No primary skill. Pick an existing capability or create one.</p>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs tracking-[0.16em] text-muted uppercase">Existing capability</span>
+        <select
+          value=""
+          disabled={disabled || capabilities.length === 0}
+          onChange={(event) => {
+            if (event.target.value) {
+              onChoose({ capabilityId: event.target.value })
+            }
+          }}
+          className={inputClass}
+        >
+          <option value="">Select capability</option>
+          {capabilities.map((capability) => (
+            <option key={capability.id} value={capability.id}>
+              {capability.name}
+              {capability.hasPublishedSkill ? '' : ' (never published)'}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs tracking-[0.16em] text-muted uppercase">Or create one</p>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs tracking-[0.16em] text-muted uppercase">Name</span>
+        <input
+          value={name}
+          disabled={disabled || saving}
+          onChange={(event) => setName(event.target.value)}
+          className={inputClass}
+        />
+      </label>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs tracking-[0.16em] text-muted uppercase">Goal</span>
+        <textarea
+          value={goal}
+          disabled={disabled || saving}
+          placeholder="What should this node accomplish?"
+          onChange={(event) => setGoal(event.target.value)}
+          rows={3}
+          className={inputClass}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={disabled || saving || name.trim() === '' || goal.trim() === ''}
+        onClick={() => void create()}
+        className="self-start text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
+      >
+        {saving ? 'Creating…' : 'Create primary skill'}
+      </button>
+      {error ? <p className="text-sm text-signal">{error}</p> : null}
+    </div>
+  )
+}
+
+type PrimarySkillCardProps = {
+  readonly skill: SkillRef
+  readonly disabled: boolean
+  readonly onChange: (primarySkill: SkillRef | null) => void
+}
+
+const PrimarySkillCard = ({ skill, disabled, onChange }: PrimarySkillCardProps) => {
+  const [detail, setDetail] = useState<CapabilityDetail | null>(null)
+  const [detailError, setDetailError] = useState<string | null>(null)
+  const { versions, error: versionsError } = useSkillVersions(skill.capabilityId)
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const next = await getCapability(skill.capabilityId)
+        if (!cancelled) {
+          setDetail(next)
+          setDetailError(null)
+        }
+      } catch (caught) {
+        if (!cancelled) {
+          setDetailError(caught instanceof Error ? caught.message : 'Failed to load primary skill')
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [skill.capabilityId])
+
+  return (
+    <div className="flex flex-col gap-3 border border-line px-3 py-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-sm text-fg">{detail?.name ?? skill.capabilityId}</p>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onChange(null)}
+          className="shrink-0 text-xs text-muted uppercase disabled:opacity-50"
+        >
+          Remove
+        </button>
+      </div>
+      {detail ? (
+        <div className="flex flex-col gap-1">
+          <span className="text-xs tracking-[0.16em] text-muted uppercase">Goal</span>
+          <p className="whitespace-pre-wrap text-sm text-fg">{detail.ask || 'No goal set.'}</p>
+        </div>
+      ) : null}
+      {detail && !detail.hasPublishedSkill ? (
+        <p className="text-xs text-signal">
+          Not published. Open the skill and publish a saved version, or the run fails.
+        </p>
+      ) : null}
+      <label className="flex flex-col gap-1">
+        <span className="text-xs tracking-[0.16em] text-muted uppercase">Skill version</span>
+        <select
+          value={skill.skillVersionId ?? ''}
+          disabled={disabled}
+          onChange={(event) =>
+            onChange({
+              capabilityId: skill.capabilityId,
+              ...(event.target.value ? { skillVersionId: event.target.value } : {}),
+            })
+          }
+          className="border border-line bg-ink px-2 py-1 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+        >
+          <option value="">Latest published</option>
+          {versions.map((version) => (
+            <option key={version.versionId} value={version.versionId}>
+              Skill {version.versionId.slice(0, 8)} · {version.recordedAt}
+            </option>
+          ))}
+        </select>
+      </label>
+      <a
+        href={`/skills/${skill.capabilityId}`}
+        target="_blank"
+        rel="noreferrer"
+        className="self-start text-xs tracking-[0.16em] text-signal uppercase"
+      >
+        Edit prompt
+      </a>
+      {detailError ? <p className="text-sm text-signal">{detailError}</p> : null}
+      {versionsError ? <p className="text-sm text-signal">{versionsError}</p> : null}
+    </div>
   )
 }
 
@@ -332,3 +796,9 @@ const schemaText = (schema: unknown): string => {
     return 'true'
   }
 }
+
+const readSkillsFromDefinition = (definition: {
+  readonly style: string | null
+  readonly spec: unknown
+}): readonly SkillRef[] =>
+  definition.style === 'harness' ? readHarnessSpec(definition.spec).skills : []

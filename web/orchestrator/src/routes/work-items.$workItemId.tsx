@@ -1,23 +1,28 @@
+import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { NodeExecutionList } from '../components/organisms/NodeExecutionList'
+import { ConfirmDialog } from '../components/molecules/ConfirmDialog'
 import { RunList } from '../components/organisms/RunList'
 import { WorkItemDetail } from '../components/organisms/WorkItemDetail'
+import { WorkflowExecutionViewer } from '../components/organisms/WorkflowExecutionViewer'
 import { PageLayout } from '../components/templates/PageLayout'
 import { useTrackedWorkItemDetail } from '../workItems/useTrackedWorkItemDetail'
+
+type PendingAction = 'cancel' | 'release'
 
 const WorkItemDetailPage = () => {
   const { workItemId } = Route.useParams()
   const detail = useTrackedWorkItemDetail(workItemId)
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
 
   return (
     <PageLayout
       title="Tracked work item"
       subtitle="Lifecycle status, runs, and operator actions."
-      current="status"
+      current="work-items"
     >
       <p className="text-sm">
-        <Link to="/" className="text-muted hover:text-fg">
-          ← Cluster status
+        <Link to="/work-items" search={{ tab: 'board' }} className="text-muted hover:text-fg">
+          ← Work items
         </Link>
       </p>
       {detail.kind === 'loading' ? (
@@ -36,29 +41,52 @@ const WorkItemDetailPage = () => {
             workflowSnapshot={detail.workflowSnapshot}
             actionPending={detail.actionPending}
             actionError={detail.actionError}
-            onCancel={() => {
-              if (window.confirm('Cancel this tracked work item?')) {
-                void detail.cancel()
-              }
-            }}
-            onRelease={() => {
-              if (window.confirm('Release this tracked work item back to pending?')) {
-                void detail.release()
-              }
-            }}
+            onCancel={() => setPendingAction('cancel')}
+            onRelease={() => setPendingAction('release')}
           />
-          {detail.nodeExecutions.length > 0 ||
-          detail.workflowSnapshot !== null ||
-          detail.nodeExecutionsError !== null ? (
-            <NodeExecutionList
-              rows={detail.nodeExecutions}
+          {detail.workflowGraph !== null ? (
+            <WorkflowExecutionViewer
+              rootWorkItemId={detail.item.id}
+              snapshot={detail.workflowGraph}
+              nodeExecutions={detail.nodeExecutions}
               error={detail.nodeExecutionsError}
               onRetry={() => {
                 void detail.retryNodeExecutions()
               }}
             />
+          ) : (
+            <RunList runs={detail.runs} />
+          )}
+          {pendingAction === 'cancel' ? (
+            <ConfirmDialog
+              title="Cancel work item"
+              message="Cancel this tracked work item?"
+              confirmLabel="Cancel work item"
+              cancelLabel="Keep"
+              danger
+              busy={detail.actionPending}
+              onConfirm={() => {
+                setPendingAction(null)
+                void detail.cancel()
+              }}
+              onCancel={() => setPendingAction(null)}
+            />
           ) : null}
-          <RunList runs={detail.runs} />
+          {pendingAction === 'release' ? (
+            <ConfirmDialog
+              title="Release work item"
+              message="Release this tracked work item back to pending?"
+              confirmLabel="Release"
+              cancelLabel="Keep"
+              danger
+              busy={detail.actionPending}
+              onConfirm={() => {
+                setPendingAction(null)
+                void detail.release()
+              }}
+              onCancel={() => setPendingAction(null)}
+            />
+          ) : null}
         </>
       ) : null}
     </PageLayout>

@@ -5,7 +5,9 @@ import { fetchLedgerWorkItem } from './ledgerWorkItem'
 import {
   fetchNodeExecutionsForRoot,
   readWorkflowSnapshot,
+  readWorkflowSnapshotGraph,
   type NodeExecutionRow,
+  type WorkflowSnapshotGraph,
   type WorkflowSnapshotSummary,
 } from './nodeExecutions'
 import { releaseTrackedWorkItem } from './releaseTrackedWorkItem'
@@ -28,6 +30,7 @@ export type TrackedWorkItemDetailStatus =
       readonly runs: readonly WorkItemRun[]
       readonly attachedWorkflow: AttachedWorkflow
       readonly workflowSnapshot: WorkflowSnapshotSummary | null
+      readonly workflowGraph: WorkflowSnapshotGraph | null
       readonly nodeExecutions: readonly NodeExecutionRow[]
       readonly nodeExecutionsError: string | null
       readonly actionError: string | null
@@ -54,6 +57,7 @@ export const useTrackedWorkItemDetail = (workItemId: string): TrackedWorkItemDet
         fetchLedgerWorkItem(workItemId).catch(() => null),
       ])
       const attachedWorkflow = await resolveAttachedWorkflow(ledger?.attachedWorkflowId ?? null)
+      const workflowGraph = ledger ? readWorkflowSnapshotGraph(ledger.metadata) : null
       const workflowSnapshot = ledger ? readWorkflowSnapshot(ledger.metadata) : null
       let nodeExecutions: readonly NodeExecutionRow[] = []
       let nodeExecutionsError: string | null = null
@@ -71,6 +75,7 @@ export const useTrackedWorkItemDetail = (workItemId: string): TrackedWorkItemDet
         runs,
         attachedWorkflow,
         workflowSnapshot,
+        workflowGraph,
         nodeExecutions,
         nodeExecutionsError,
         actionError: null,

@@ -135,8 +135,9 @@ public class RunTrackerTests
                 }
             )
         ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await Query<GetRunApi.Response>(client, $"/get-run/{succeeded}"))!
-            .Outcome.ShouldBe(RunOutcome.Succeeded);
+        var succeededRun = (await Query<GetRunApi.Response>(client, $"/get-run/{succeeded}"))!;
+        succeededRun.Outcome.ShouldBe(RunOutcome.Succeeded);
+        succeededRun.OutcomeReason.ShouldBe("harness ok");
 
         var failed = await CreateRun(client, workItemId);
         (
@@ -152,8 +153,9 @@ public class RunTrackerTests
                 }
             )
         ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await Query<GetRunApi.Response>(client, $"/get-run/{failed}"))!
-            .Outcome.ShouldBe(RunOutcome.Failed);
+        var failedRun = (await Query<GetRunApi.Response>(client, $"/get-run/{failed}"))!;
+        failedRun.Outcome.ShouldBe(RunOutcome.Failed);
+        failedRun.OutcomeReason.ShouldBe("harness error");
 
         var abandoned = await CreateRun(client, workItemId);
         (
@@ -169,8 +171,9 @@ public class RunTrackerTests
                 }
             )
         ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
-        (await Query<GetRunApi.Response>(client, $"/get-run/{abandoned}"))!
-            .Outcome.ShouldBe(RunOutcome.Abandoned);
+        var abandonedRun = (await Query<GetRunApi.Response>(client, $"/get-run/{abandoned}"))!;
+        abandonedRun.Outcome.ShouldBe(RunOutcome.Abandoned);
+        abandonedRun.OutcomeReason.ShouldBe("worker died");
     }
 
     [Fact]

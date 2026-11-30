@@ -14,6 +14,7 @@ public class RunView : SingleStreamProjection<RunView.Model, Guid>
         public int Position { get; init; }
         public DateTimeOffset CreatedAt { get; init; }
         public RunOutcome? Outcome { get; init; }
+        public string? OutcomeReason { get; init; }
         public required JsonNode Data { get; init; }
         public required JsonObject Metadata { get; init; }
     }
@@ -26,26 +27,30 @@ public class RunView : SingleStreamProjection<RunView.Model, Guid>
             Position = e.Position,
             CreatedAt = e.CreatedAt,
             Outcome = null,
+            OutcomeReason = null,
             Data = e.Data.DeepClone()!,
             Metadata = (JsonObject)e.Metadata.DeepClone()!,
         };
 
-    public Model Apply(RunSucceeded _, Model view) =>
+    public Model Apply(RunSucceeded e, Model view) =>
         view with
         {
             Outcome = RunOutcome.Succeeded,
+            OutcomeReason = e.Reason,
         };
 
-    public Model Apply(RunFailed _, Model view) =>
+    public Model Apply(RunFailed e, Model view) =>
         view with
         {
             Outcome = RunOutcome.Failed,
+            OutcomeReason = e.Reason,
         };
 
-    public Model Apply(RunAbandoned _, Model view) =>
+    public Model Apply(RunAbandoned e, Model view) =>
         view with
         {
             Outcome = RunOutcome.Abandoned,
+            OutcomeReason = e.Reason,
         };
 
     public Model Apply(RunDataReplaced e, Model view) =>

@@ -1,7 +1,35 @@
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
+import type { ProxyOptions } from 'vite'
 import { defineConfig } from 'vitest/config'
+
+const proxyTo = (port: number, extra?: ProxyOptions): ProxyOptions => ({
+  target: `http://127.0.0.1:${port}`,
+  changeOrigin: true,
+  ...extra,
+})
+
+const pathsTo = (paths: readonly string[], port: number): Record<string, ProxyOptions> =>
+  Object.fromEntries(paths.map((path) => [path, proxyTo(port)]))
+
+/** SPA routes + Vite internals — must not be forwarded to backends. */
+const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
+  const path = (req.url ?? '').split('?')[0] ?? ''
+  if (
+    path === '/' ||
+    path.startsWith('/@') ||
+    path.startsWith('/src/') ||
+    path.startsWith('/node_modules/') ||
+    path.startsWith('/work-items') ||
+    path.startsWith('/workflows') ||
+    path.startsWith('/skills') ||
+    path.startsWith('/usage') ||
+    /\.\w+$/.test(path)
+  ) {
+    return req.url
+  }
+}
 
 export default defineConfig({
   plugins: [
@@ -17,41 +45,59 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/list-worker-nodes': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/list-pending-tracked-work-items': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/list-tracked-work-items-held-by': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/get-tracked-work-item': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/list-runs-for-work-item': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/cancel-tracked-work-item': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/release-tracked-work-item': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/create-tracked-work-item': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
-      },
-      '/get-virtual-key-quota': {
-        target: 'http://127.0.0.1:8081',
-        changeOrigin: true,
+      // Non-orchestrator backends stay explicit (different ports).
+      ...pathsTo(
+        [
+          '/create-capability',
+          '/amend-capability-ask',
+          '/amend-capability-criterion',
+          '/amend-capability-eval',
+          '/duplicate-capability-eval',
+          '/retire-capability-eval',
+          '/rename-capability',
+          '/post-capability-chat-message',
+          '/apply-capability-proposal',
+          '/dismiss-capability-proposal',
+          '/reread-capability-proposal',
+          '/get-capability-chat',
+          '/save-derived-skill',
+          '/publish-skill',
+          '/restore-capability-version',
+          '/restore-skill-version',
+          '/get-capability',
+          '/list-capabilities',
+          '/list-capability-versions',
+          '/get-capability-version',
+          '/compare-capability-versions',
+          '/list-skill-versions',
+          '/get-skill-version',
+          '/compare-skill-versions',
+          '/run-capability-eval',
+          '/run-capability-suite',
+          '/cancel-eval-suite-run',
+          '/get-eval-case-run',
+          '/get-eval-suite-run',
+          '/list-eval-case-runs',
+          '/get-capability-eval-outcomes',
+        ],
+        8082,
+      ),
+      ...pathsTo(['/get-work-item', '/list-work-items'], 8080),
+      ...pathsTo(
+        [
+          '/create-attached-work-item',
+          '/start-attached-workflow',
+          '/cancel-attached-workflow-root',
+          '/create-workflow',
+          '/save-workflow',
+          '/delete-workflow',
+          '/get-workflow',
+          '/list-workflows',
+        ],
+        8083,
+      ),
+      // Quota needs an auth header inject; keep it explicit on orchestrator.
+      '/get-virtual-key-quota': proxyTo(8081, {
         configure: (proxy) => {
           const server = proxy as unknown as {
             on: (
@@ -68,167 +114,9 @@ export default defineConfig({
             }
           })
         },
-      },
-      '/create-capability': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/amend-capability-ask': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/amend-capability-criterion': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/amend-capability-eval': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/duplicate-capability-eval': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/retire-capability-eval': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/rename-capability': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/post-capability-chat-message': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/apply-capability-proposal': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/dismiss-capability-proposal': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/reread-capability-proposal': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-capability-chat': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/save-derived-skill': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/restore-capability-version': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/restore-skill-version': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-capability': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/list-capabilities': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/list-capability-versions': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-capability-version': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/compare-capability-versions': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/list-skill-versions': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-skill-version': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/compare-skill-versions': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/run-capability-eval': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/run-capability-suite': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/cancel-eval-suite-run': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-eval-case-run': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-eval-suite-run': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/list-eval-case-runs': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-capability-eval-outcomes': {
-        target: 'http://127.0.0.1:8082',
-        changeOrigin: true,
-      },
-      '/get-work-item': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
-      '/list-work-items': {
-        target: 'http://127.0.0.1:8080',
-        changeOrigin: true,
-      },
-      '/create-attached-work-item': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/start-attached-workflow': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/cancel-attached-workflow-root': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/create-workflow': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/save-workflow': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/delete-workflow': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/get-workflow': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
-      '/list-workflows': {
-        target: 'http://127.0.0.1:8083',
-        changeOrigin: true,
-      },
+      }),
+      // Everything else that looks like an API goes to orchestrator.
+      '^/': proxyTo(8081, { bypass: bypassSpa }),
     },
   },
 

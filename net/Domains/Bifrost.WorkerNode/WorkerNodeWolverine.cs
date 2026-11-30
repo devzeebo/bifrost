@@ -51,6 +51,7 @@ public static class WorkerNodeWolverine
         opts.PublishMessage<SucceedRunApi.Command>().To(BifrostBusEndpoint.Address);
         opts.PublishMessage<FailRunApi.Command>().To(BifrostBusEndpoint.Address);
         opts.PublishMessage<ReplaceRunMetadataApi.Command>().To(BifrostBusEndpoint.Address);
+        opts.PublishMessage<ReplaceRunDataApi.Command>().To(BifrostBusEndpoint.Address);
         opts.PublishMessage<ReplaceWorkItemDataApi.Command>().To(BifrostBusEndpoint.Address);
     }
 }

@@ -52,6 +52,7 @@ public static class GetCapabilityApi
         public string SkillMarkdown { get; init; } = "";
         public Guid? CurrentCapabilityVersionId { get; init; }
         public Guid? CurrentSkillVersionId { get; init; }
+        public Guid? PublishedSkillVersionId { get; init; }
         public Guid? DerivedAgainstCapabilityVersionId { get; init; }
         public Guid? DerivedAgainstSuiteRunId { get; init; }
         public bool HasUnsavedCapabilityDraft { get; init; }

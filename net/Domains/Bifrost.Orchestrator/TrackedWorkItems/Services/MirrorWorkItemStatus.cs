@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
+using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
 using Bifrost.WorkItems.Contracts;
 
@@ -24,23 +25,65 @@ public static class MirrorWorkItemStatusHandler
 
         try
         {
-            await bus.Request<ChangeWorkItemStatusApi.Command, Unit>(
-                new ChangeWorkItemStatusApi.Command
-                {
-                    Id = message.Id,
-                    Status = message.Status,
-                    Actor = message.Actor,
-                    Reason = message.Reason,
-                    RequestKey = message.RequestKey,
-                    Expected = message.ExpectedStatus is null
-                        ? null
-                        : new JsonObject { ["status"] = message.ExpectedStatus },
-                }
-            );
+            await Change(message, message.ExpectedStatus, bus);
         }
         catch (BusException ex) when (ex.Error.Code == BusErrorCodes.Validation)
         {
-            throw new CommandValidationException(ex.Error.Message);
+            if (!LooksLikeExpectedStateMismatch(ex.Error.Message))
+            {
+                throw new CommandValidationException(ex.Error.Message);
+            }
+
+            try
+            {
+                await Heal(message, bus, ex.Error.Message);
+            }
+            catch (BusException healEx) when (healEx.Error.Code == BusErrorCodes.Validation)
+            {
+                throw new CommandValidationException(healEx.Error.Message);
+            }
         }
     }
+
+    static async Task Heal(Message message, IBifrostBus bus, string originalDetail)
+    {
+        var ledger = await bus.Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
+            new GetWorkItemApi.Query { Id = message.Id }
+        );
+
+        var desired = TrackedWorkItemStatuses.Normalize(message.Status);
+        var actual = TrackedWorkItemStatuses.Normalize(ledger.Status);
+
+        if (string.Equals(actual, desired, StringComparison.Ordinal))
+        {
+            // Prior mirror committed; tracked append/commit did not — treat as success.
+            return;
+        }
+
+        if (DefaultWorkItemLifecycle.Definition.IsTerminal(actual))
+        {
+            // Do not clobber succeeded/failed/canceled on the ledger.
+            throw new CommandValidationException(originalDetail);
+        }
+
+        await Change(message, ledger.Status, bus);
+    }
+
+    static Task Change(Message message, string? expectedStatus, IBifrostBus bus) =>
+        bus.Request<ChangeWorkItemStatusApi.Command, Unit>(
+            new ChangeWorkItemStatusApi.Command
+            {
+                Id = message.Id,
+                Status = message.Status,
+                Actor = message.Actor,
+                Reason = message.Reason,
+                RequestKey = message.RequestKey,
+                Expected = expectedStatus is null
+                    ? null
+                    : new JsonObject { ["status"] = expectedStatus },
+            }
+        );
+
+    static bool LooksLikeExpectedStateMismatch(string detail) =>
+        detail.Contains("no longer matches the expected state", StringComparison.Ordinal);
 }

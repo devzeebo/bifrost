@@ -5,413 +5,553 @@ import {
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
-} from 'react'
-import { isWorkItemInputNode } from '../../workflows/drawing'
-import type { SaveRefusalHighlight, WorkflowDrawing, WorkflowNode } from '../../workflows/types'
+} from "react";
+import { isWorkItemInputNode } from "../../workflows/drawing";
+import type {
+  SaveRefusalHighlight,
+  WorkflowDrawing,
+  WorkflowNode,
+} from "../../workflows/types";
 
-const NODE_WIDTH = 200
-const PORT_SIZE = 12
-const HEADER_HEIGHT = 36
-const PORT_ROW = 28
-const KEYBOARD_NUDGE = 8
+const NODE_WIDTH = 200;
+const PORT_SIZE = 12;
+const HEADER_HEIGHT = 36;
+const PORT_ROW = 28;
+const KEYBOARD_NUDGE = 8;
+const MIN_SCALE = 0.25;
+const MAX_SCALE = 2;
+const ZOOM_SENSITIVITY = 0.0015;
+
+type Viewport = {
+  readonly x: number;
+  readonly y: number;
+  readonly scale: number;
+};
+
+type PanState = {
+  readonly pointerStartX: number;
+  readonly pointerStartY: number;
+  readonly originX: number;
+  readonly originY: number;
+};
+
+const INITIAL_VIEWPORT: Viewport = { x: 0, y: 0, scale: 1 };
+
+export type WorkflowCanvasInteractionMode = "edit" | "view";
 
 type WorkflowCanvasProps = {
-  readonly drawing: WorkflowDrawing
-  readonly selectedNodeId: string | null
-  readonly highlight: SaveRefusalHighlight | null
-  readonly disabled?: boolean
-  readonly onSelectNode: (nodeId: string | null) => void
-  readonly onMoveNode: (nodeId: string, x: number, y: number) => void
-  readonly onConnect: (outputPortId: string, inputPortId: string) => void
-  readonly onRemoveConnection: (connectionId: string) => void
-}
+  readonly drawing: WorkflowDrawing;
+  readonly selectedNodeId: string | null;
+  readonly highlight: SaveRefusalHighlight | null;
+  readonly disabled?: boolean;
+  /** `view` allows selection but blocks drag, connect, and delete. */
+  readonly interactionMode?: WorkflowCanvasInteractionMode;
+  readonly onSelectNode: (nodeId: string | null) => void;
+  readonly onMoveNode: (nodeId: string, x: number, y: number) => void;
+  readonly onConnect: (outputPortId: string, inputPortId: string) => void;
+  readonly onRemoveConnection: (connectionId: string) => void;
+};
 
 type DragNode = {
-  readonly nodeId: string
-  readonly originX: number
-  readonly originY: number
-  readonly pointerStartX: number
-  readonly pointerStartY: number
-}
+  readonly nodeId: string;
+  readonly originX: number;
+  readonly originY: number;
+  readonly pointerStartX: number;
+  readonly pointerStartY: number;
+};
 
 type LinkDraft = {
-  readonly fromPortId: string
-  readonly fromKind: 'input' | 'output'
-  readonly x: number
-  readonly y: number
-}
+  readonly fromPortId: string;
+  readonly fromKind: "input" | "output";
+  readonly x: number;
+  readonly y: number;
+};
 
 export const WorkflowCanvas = ({
   drawing,
   selectedNodeId,
   highlight,
   disabled = false,
+  interactionMode = "edit",
   onSelectNode,
   onMoveNode,
   onConnect,
   onRemoveConnection,
 }: WorkflowCanvasProps) => {
-  const surfaceRef = useRef<HTMLDivElement>(null)
-  const linkDraftRef = useRef<LinkDraft | null>(null)
-  const [drag, setDrag] = useState<DragNode | null>(null)
-  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null)
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const linkDraftRef = useRef<LinkDraft | null>(null);
+  const viewportRef = useRef<Viewport>(INITIAL_VIEWPORT);
+  const panRef = useRef<PanState | null>(null);
+  const [drag, setDrag] = useState<DragNode | null>(null);
+  const [linkDraft, setLinkDraft] = useState<LinkDraft | null>(null);
+  const [viewport, setViewportState] = useState<Viewport>(INITIAL_VIEWPORT);
+  const [panning, setPanning] = useState(false);
+  const editable = !disabled && interactionMode === "edit";
+  const selectable = !disabled;
+
+  const setViewport = (next: Viewport) => {
+    viewportRef.current = next;
+    setViewportState(next);
+  };
 
   useEffect(() => {
-    linkDraftRef.current = linkDraft
-  }, [linkDraft])
+    linkDraftRef.current = linkDraft;
+  }, [linkDraft]);
 
-  const portCenters = useMemo(() => buildPortCenters(drawing.nodes), [drawing.nodes])
+  useEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) {
+      return;
+    }
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      const current = viewportRef.current;
+      const nextScale = Math.min(
+        MAX_SCALE,
+        Math.max(
+          MIN_SCALE,
+          current.scale * Math.exp(-event.deltaY * ZOOM_SENSITIVITY),
+        ),
+      );
+      if (nextScale === current.scale) {
+        return;
+      }
+      const rect = surface.getBoundingClientRect();
+      const cx = event.clientX - rect.left;
+      const cy = event.clientY - rect.top;
+      const ratio = nextScale / current.scale;
+      const next = {
+        x: cx - (cx - current.x) * ratio,
+        y: cy - (cy - current.y) * ratio,
+        scale: nextScale,
+      };
+      viewportRef.current = next;
+      setViewportState(next);
+    };
+    surface.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      surface.removeEventListener("wheel", onWheel);
+    };
+  }, []);
 
-  const highlightedConnections = new Set(highlight?.connectionIds ?? [])
-  const highlightedNodes = new Set(highlight?.nodeIds ?? [])
+  const portCenters = useMemo(
+    () => buildPortCenters(drawing.nodes),
+    [drawing.nodes],
+  );
+
+  const highlightedConnections = new Set(highlight?.connectionIds ?? []);
+  const highlightedNodes = new Set(highlight?.nodeIds ?? []);
 
   const toLocal = (clientX: number, clientY: number) => {
-    const rect = surfaceRef.current?.getBoundingClientRect()
+    const rect = surfaceRef.current?.getBoundingClientRect();
     if (!rect) {
-      return { x: clientX, y: clientY }
+      return { x: clientX, y: clientY };
     }
-    return { x: clientX - rect.left, y: clientY - rect.top }
-  }
-
-  const clampPosition = (node: WorkflowNode, x: number, y: number) => {
-    const surface = surfaceRef.current
-    const height = nodeHeight(node)
-    if (!surface) {
-      return { x: Math.max(0, x), y: Math.max(0, y) }
-    }
-    const maxX = Math.max(0, surface.clientWidth - NODE_WIDTH)
-    const maxY = Math.max(0, surface.clientHeight - Math.min(height, HEADER_HEIGHT))
+    const { x, y, scale } = viewportRef.current;
     return {
-      x: Math.min(maxX, Math.max(0, x)),
-      y: Math.min(maxY, Math.max(0, y)),
-    }
-  }
+      x: (clientX - rect.left - x) / scale,
+      y: (clientY - rect.top - y) / scale,
+    };
+  };
 
-  const moveClamped = (nodeId: string, x: number, y: number) => {
-    const node = drawing.nodes.find((candidate) => candidate.id === nodeId)
-    if (!node) {
-      return
+  const moveNodeTo = (nodeId: string, x: number, y: number) => {
+    if (!drawing.nodes.some((candidate) => candidate.id === nodeId)) {
+      return;
     }
-    const next = clampPosition(node, x, y)
-    onMoveNode(nodeId, next.x, next.y)
-  }
+    onMoveNode(nodeId, x, y);
+  };
 
   const clearLinkDraft = () => {
-    linkDraftRef.current = null
-    setLinkDraft(null)
-  }
+    linkDraftRef.current = null;
+    setLinkDraft(null);
+  };
 
   const connectPorts = (
     fromPortId: string,
-    fromKind: 'input' | 'output',
+    fromKind: "input" | "output",
     targetPortId: string,
-    targetKind: 'input' | 'output',
+    targetKind: "input" | "output",
   ) => {
     if (fromPortId === targetPortId) {
-      return
+      return;
     }
-    if (fromKind === 'output' && targetKind === 'input') {
-      onConnect(fromPortId, targetPortId)
-      return
+    if (fromKind === "output" && targetKind === "input") {
+      onConnect(fromPortId, targetPortId);
+      return;
     }
-    if (fromKind === 'input' && targetKind === 'output') {
-      onConnect(targetPortId, fromPortId)
+    if (fromKind === "input" && targetKind === "output") {
+      onConnect(targetPortId, fromPortId);
     }
-  }
+  };
 
   const finishLinkAt = (clientX: number, clientY: number) => {
-    const draft = linkDraftRef.current
+    const draft = linkDraftRef.current;
     if (!draft) {
-      return
+      return;
     }
 
-    const target = portUnderPoint(clientX, clientY)
-    clearLinkDraft()
+    const target = portUnderPoint(clientX, clientY);
+    clearLinkDraft();
 
     if (!target) {
-      return
+      return;
     }
 
-    connectPorts(draft.fromPortId, draft.fromKind, target.portId, target.kind)
-  }
+    connectPorts(draft.fromPortId, draft.fromKind, target.portId, target.kind);
+  };
 
-  const startLinkDraft = (portId: string, kind: 'input' | 'output') => {
-    const center = portCenters.get(portId)
+  const startLinkDraft = (portId: string, kind: "input" | "output") => {
+    const center = portCenters.get(portId);
     const draft = {
       fromPortId: portId,
       fromKind: kind,
       x: center?.x ?? 0,
       y: center?.y ?? 0,
-    }
-    linkDraftRef.current = draft
-    setLinkDraft(draft)
-  }
+    };
+    linkDraftRef.current = draft;
+    setLinkDraft(draft);
+  };
 
-  const activatePort = (portId: string, kind: 'input' | 'output') => {
-    const draft = linkDraftRef.current
+  const activatePort = (portId: string, kind: "input" | "output") => {
+    const draft = linkDraftRef.current;
     if (!draft) {
-      startLinkDraft(portId, kind)
-      return
+      startLinkDraft(portId, kind);
+      return;
     }
     if (draft.fromPortId === portId) {
-      clearLinkDraft()
-      return
+      clearLinkDraft();
+      return;
     }
-    connectPorts(draft.fromPortId, draft.fromKind, portId, kind)
-    clearLinkDraft()
-  }
+    connectPorts(draft.fromPortId, draft.fromKind, portId, kind);
+    clearLinkDraft();
+  };
 
   const onNodePointerDown = (event: ReactPointerEvent, node: WorkflowNode) => {
-    if (disabled || isPortTarget(event.target)) {
-      return
+    if (!selectable || isPortTarget(event.target)) {
+      return;
     }
-    event.preventDefault()
-    onSelectNode(node.id)
-    surfaceRef.current?.setPointerCapture(event.pointerId)
+    event.preventDefault();
+    onSelectNode(node.id);
+    if (!editable) {
+      return;
+    }
+    surfaceRef.current?.setPointerCapture(event.pointerId);
     setDrag({
       nodeId: node.id,
       originX: node.position.x,
       originY: node.position.y,
       pointerStartX: event.clientX,
       pointerStartY: event.clientY,
-    })
-  }
+    });
+  };
 
   const onNodeKeyDown = (event: ReactKeyboardEvent, node: WorkflowNode) => {
-    if (disabled) {
-      return
+    if (!selectable) {
+      return;
     }
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      onSelectNode(node.id)
-      return
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onSelectNode(node.id);
+      return;
     }
-    let dx = 0
-    let dy = 0
-    if (event.key === 'ArrowLeft') {
-      dx = -KEYBOARD_NUDGE
-    } else if (event.key === 'ArrowRight') {
-      dx = KEYBOARD_NUDGE
-    } else if (event.key === 'ArrowUp') {
-      dy = -KEYBOARD_NUDGE
-    } else if (event.key === 'ArrowDown') {
-      dy = KEYBOARD_NUDGE
+    if (!editable) {
+      return;
+    }
+    let dx = 0;
+    let dy = 0;
+    if (event.key === "ArrowLeft") {
+      dx = -KEYBOARD_NUDGE;
+    } else if (event.key === "ArrowRight") {
+      dx = KEYBOARD_NUDGE;
+    } else if (event.key === "ArrowUp") {
+      dy = -KEYBOARD_NUDGE;
+    } else if (event.key === "ArrowDown") {
+      dy = KEYBOARD_NUDGE;
     } else {
-      return
+      return;
     }
-    event.preventDefault()
-    onSelectNode(node.id)
-    moveClamped(node.id, node.position.x + dx, node.position.y + dy)
-  }
+    event.preventDefault();
+    onSelectNode(node.id);
+    moveNodeTo(node.id, node.position.x + dx, node.position.y + dy);
+  };
 
   const onSurfacePointerMove = (event: ReactPointerEvent) => {
-    if (disabled) {
-      return
+    const pan = panRef.current;
+    if (pan) {
+      setViewport({
+        ...viewportRef.current,
+        x: pan.originX + (event.clientX - pan.pointerStartX),
+        y: pan.originY + (event.clientY - pan.pointerStartY),
+      });
+      return;
+    }
+    if (!editable) {
+      return;
     }
     if (drag) {
-      const dx = event.clientX - drag.pointerStartX
-      const dy = event.clientY - drag.pointerStartY
-      moveClamped(drag.nodeId, drag.originX + dx, drag.originY + dy)
-      return
+      const { scale } = viewportRef.current;
+      const dx = (event.clientX - drag.pointerStartX) / scale;
+      const dy = (event.clientY - drag.pointerStartY) / scale;
+      moveNodeTo(drag.nodeId, drag.originX + dx, drag.originY + dy);
+      return;
     }
-    const draft = linkDraftRef.current
+    const draft = linkDraftRef.current;
     if (draft) {
-      const point = toLocal(event.clientX, event.clientY)
-      const next = { ...draft, x: point.x, y: point.y }
-      linkDraftRef.current = next
-      setLinkDraft(next)
+      const point = toLocal(event.clientX, event.clientY);
+      const next = { ...draft, x: point.x, y: point.y };
+      linkDraftRef.current = next;
+      setLinkDraft(next);
     }
-  }
+  };
 
   const onSurfacePointerUp = (event: ReactPointerEvent) => {
-    if (linkDraftRef.current) {
-      finishLinkAt(event.clientX, event.clientY)
+    if (editable && linkDraftRef.current) {
+      finishLinkAt(event.clientX, event.clientY);
     }
-    setDrag(null)
-    if (surfaceRef.current?.hasPointerCapture(event.pointerId)) {
-      surfaceRef.current.releasePointerCapture(event.pointerId)
+    panRef.current = null;
+    setPanning(false);
+    setDrag(null);
+    const surface = surfaceRef.current;
+    if (
+      surface &&
+      typeof surface.hasPointerCapture === "function" &&
+      surface.hasPointerCapture(event.pointerId) &&
+      typeof surface.releasePointerCapture === "function"
+    ) {
+      surface.releasePointerCapture(event.pointerId);
     }
-  }
+  };
 
   const onPortPointerDown = (
     event: ReactPointerEvent,
     portId: string,
-    kind: 'input' | 'output',
+    kind: "input" | "output",
   ) => {
-    if (disabled) {
-      return
+    if (!editable) {
+      return;
     }
-    event.preventDefault()
-    event.stopPropagation()
-    const point = toLocal(event.clientX, event.clientY)
-    const draft = { fromPortId: portId, fromKind: kind, x: point.x, y: point.y }
-    linkDraftRef.current = draft
-    setLinkDraft(draft)
-    surfaceRef.current?.setPointerCapture(event.pointerId)
-  }
+    event.preventDefault();
+    event.stopPropagation();
+    const point = toLocal(event.clientX, event.clientY);
+    const draft = {
+      fromPortId: portId,
+      fromKind: kind,
+      x: point.x,
+      y: point.y,
+    };
+    linkDraftRef.current = draft;
+    setLinkDraft(draft);
+    surfaceRef.current?.setPointerCapture(event.pointerId);
+  };
 
   const onSurfacePointerDown = (event: ReactPointerEvent) => {
-    if (disabled || event.target !== surfaceRef.current) {
-      return
+    if (event.target !== surfaceRef.current) {
+      return;
     }
-    clearLinkDraft()
-    onSelectNode(null)
-  }
+    panRef.current = {
+      pointerStartX: event.clientX,
+      pointerStartY: event.clientY,
+      originX: viewportRef.current.x,
+      originY: viewportRef.current.y,
+    };
+    setPanning(true);
+    surfaceRef.current?.setPointerCapture?.(event.pointerId);
+    if (!selectable) {
+      return;
+    }
+    clearLinkDraft();
+    onSelectNode(null);
+  };
 
   return (
     <div
       ref={surfaceRef}
-      className="relative h-full min-h-0 overflow-hidden border border-line bg-ink"
+      className={`relative h-full min-h-0 overflow-hidden border border-line bg-ink ${
+        panning ? "cursor-grabbing" : "cursor-grab"
+      }`}
       onPointerDown={onSurfacePointerDown}
       onPointerMove={onSurfacePointerMove}
       onPointerUp={onSurfacePointerUp}
       onPointerCancel={onSurfacePointerUp}
     >
-      <svg className="pointer-events-none absolute inset-0 h-full w-full">
-        {drawing.connections.map((connection) => {
-          const from = portCenters.get(connection.outputPortId)
-          const to = portCenters.get(connection.inputPortId)
-          if (!from || !to) {
-            return null
-          }
-          const hot = highlightedConnections.has(connection.id)
-          return (
-            <g key={connection.id} className="pointer-events-auto">
-              <path
-                d={bezier(from.x, from.y, to.x, to.y)}
-                fill="none"
-                stroke={hot ? 'var(--color-signal)' : 'var(--color-signal-dim)'}
-                strokeWidth={hot ? 3 : 2}
-              />
-              <path
-                d={bezier(from.x, from.y, to.x, to.y)}
-                fill="none"
-                stroke="transparent"
-                strokeWidth={12}
-                role="button"
-                tabIndex={disabled ? -1 : 0}
-                aria-label="Remove connection"
-                className="cursor-pointer outline-none focus:stroke-signal"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  if (!disabled) {
-                    onRemoveConnection(connection.id)
-                  }
-                }}
-                onKeyDown={(event) => {
-                  if (disabled) {
-                    return
-                  }
-                  if (event.key === 'Enter' || event.key === ' ' || event.key === 'Delete') {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    onRemoveConnection(connection.id)
-                  }
-                }}
-              />
-            </g>
-          )
-        })}
-        {linkDraft
-          ? (() => {
-              const from = portCenters.get(linkDraft.fromPortId)
-              if (!from) {
-                return null
-              }
-              const start =
-                linkDraft.fromKind === 'output' ? from : { x: linkDraft.x, y: linkDraft.y }
-              const end =
-                linkDraft.fromKind === 'output' ? { x: linkDraft.x, y: linkDraft.y } : from
-              return (
+      <div
+        data-workflow-world
+        className="pointer-events-none absolute top-0 left-0 h-0 w-0"
+        style={{
+          transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`,
+          transformOrigin: "0 0",
+        }}
+      >
+        <svg className="pointer-events-none absolute top-0 left-0 h-px w-px overflow-visible">
+          {drawing.connections.map((connection) => {
+            const from = portCenters.get(connection.outputPortId);
+            const to = portCenters.get(connection.inputPortId);
+            if (!from || !to) {
+              return null;
+            }
+            const hot = highlightedConnections.has(connection.id);
+            return (
+              <g key={connection.id} className="pointer-events-auto">
                 <path
-                  d={bezier(start.x, start.y, end.x, end.y)}
+                  d={bezier(from.x, from.y, to.x, to.y)}
                   fill="none"
-                  stroke="var(--color-signal)"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
+                  stroke={
+                    hot ? "var(--color-signal)" : "var(--color-signal-dim)"
+                  }
+                  strokeWidth={hot ? 3 : 2}
                 />
-              )
-            })()
-          : null}
-      </svg>
+                <path
+                  d={bezier(from.x, from.y, to.x, to.y)}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth={12}
+                  role="button"
+                  tabIndex={editable ? 0 : -1}
+                  aria-label="Remove connection"
+                  className={`outline-none focus:stroke-signal ${editable ? "cursor-pointer" : ""}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    if (editable) {
+                      onRemoveConnection(connection.id);
+                    }
+                  }}
+                  onKeyDown={(event) => {
+                    if (!editable) {
+                      return;
+                    }
+                    if (
+                      event.key === "Enter" ||
+                      event.key === " " ||
+                      event.key === "Delete"
+                    ) {
+                      event.preventDefault();
+                      event.stopPropagation();
+                      onRemoveConnection(connection.id);
+                    }
+                  }}
+                />
+              </g>
+            );
+          })}
+          {editable && linkDraft
+            ? (() => {
+                const from = portCenters.get(linkDraft.fromPortId);
+                if (!from) {
+                  return null;
+                }
+                const start =
+                  linkDraft.fromKind === "output"
+                    ? from
+                    : { x: linkDraft.x, y: linkDraft.y };
+                const end =
+                  linkDraft.fromKind === "output"
+                    ? { x: linkDraft.x, y: linkDraft.y }
+                    : from;
+                return (
+                  <path
+                    d={bezier(start.x, start.y, end.x, end.y)}
+                    fill="none"
+                    stroke="var(--color-signal)"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                );
+              })()
+            : null}
+        </svg>
 
-      {drawing.nodes.map((node) => {
-        const selected = selectedNodeId === node.id
-        const hot = highlightedNodes.has(node.id)
-        const height = nodeHeight(node)
-        const entry = isWorkItemInputNode(node)
-        return (
-          <div
-            key={node.id}
-            role="button"
-            tabIndex={disabled ? -1 : 0}
-            data-workflow-node={node.id}
-            data-work-item-input={entry ? 'true' : undefined}
-            onPointerDown={(event) => onNodePointerDown(event, node)}
-            onKeyDown={(event) => onNodeKeyDown(event, node)}
-            className={`absolute flex cursor-grab flex-col border select-none ${
-              entry ? 'bg-ink' : 'bg-surface'
-            } ${
-              hot
-                ? 'border-signal'
-                : selected
-                  ? 'border-signal-dim'
-                  : entry
-                    ? 'border-signal-dim border-dashed'
-                    : 'border-line'
-            } ${disabled ? 'opacity-60' : ''}`}
-            style={{
-              left: node.position.x,
-              top: node.position.y,
-              width: NODE_WIDTH,
-              minHeight: height,
-            }}
-          >
+        {drawing.nodes.map((node) => {
+          const selected = selectedNodeId === node.id;
+          const hot = highlightedNodes.has(node.id);
+          const height = nodeHeight(node);
+          const entry = isWorkItemInputNode(node);
+          return (
             <div
-              className={`border-b px-3 py-2 text-sm text-fg ${
-                entry
-                  ? 'border-signal-dim bg-signal/10 tracking-[0.08em] uppercase'
-                  : 'border-line'
-              }`}
+              key={node.id}
+              role="button"
+              tabIndex={selectable ? 0 : -1}
+              data-workflow-node={node.id}
+              data-work-item-input={entry ? "true" : undefined}
+              onPointerDown={(event) => onNodePointerDown(event, node)}
+              onKeyDown={(event) => onNodeKeyDown(event, node)}
+              className={`pointer-events-auto absolute flex flex-col border select-none ${
+                editable ? "cursor-grab" : "cursor-pointer"
+              } ${entry ? "bg-ink" : "bg-surface"} ${
+                hot
+                  ? "border-signal"
+                  : selected
+                    ? "border-signal-dim"
+                    : entry
+                      ? "border-signal-dim border-dashed"
+                      : "border-line"
+              } ${disabled ? "opacity-60" : ""}`}
+              style={{
+                left: node.position.x,
+                top: node.position.y,
+                width: NODE_WIDTH,
+                minHeight: height,
+              }}
             >
-              {node.name}
-            </div>
-            <div className="flex justify-between gap-2 px-2 py-2">
-              <div className="flex flex-col gap-2">
-                {node.inputs.map((port) => (
-                  <PortHandle
-                    key={port.id}
-                    portId={port.id}
-                    kind="input"
-                    label={port.name}
-                    side="left"
-                    disabled={disabled}
-                    onPointerDown={(event) => onPortPointerDown(event, port.id, 'input')}
-                    onActivate={() => activatePort(port.id, 'input')}
-                  />
-                ))}
+              <div
+                className={`border-b px-3 py-2 text-sm text-fg ${
+                  entry
+                    ? "border-signal-dim bg-signal/10 tracking-[0.08em] uppercase"
+                    : "border-line"
+                }`}
+              >
+                {node.name}
               </div>
-              <div className="flex flex-col gap-2">
-                {node.outputs.map((port) => (
-                  <PortHandle
-                    key={port.id}
-                    portId={port.id}
-                    kind="output"
-                    label={port.name}
-                    side="right"
-                    disabled={disabled}
-                    onPointerDown={(event) => onPortPointerDown(event, port.id, 'output')}
-                    onActivate={() => activatePort(port.id, 'output')}
-                  />
-                ))}
+              <div className="flex justify-between gap-2 px-2 py-2">
+                <div className="flex flex-col gap-2">
+                  {node.inputs.map((port) => (
+                    <PortHandle
+                      key={port.id}
+                      portId={port.id}
+                      kind="input"
+                      label={port.name}
+                      side="left"
+                      disabled={!editable}
+                      onPointerDown={(event) =>
+                        onPortPointerDown(event, port.id, "input")
+                      }
+                      onActivate={() => {
+                        if (editable) {
+                          activatePort(port.id, "input");
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex flex-col gap-2">
+                  {node.outputs.map((port) => (
+                    <PortHandle
+                      key={port.id}
+                      portId={port.id}
+                      kind="output"
+                      label={port.name}
+                      side="right"
+                      disabled={!editable}
+                      onPointerDown={(event) =>
+                        onPortPointerDown(event, port.id, "output")
+                      }
+                      onActivate={() => {
+                        if (editable) {
+                          activatePort(port.id, "output");
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
               </div>
+              <p className="px-3 pb-2 text-[10px] tracking-[0.16em] text-muted uppercase">
+                {entry
+                  ? "work item input"
+                  : (node.definition?.style ?? "undefined")}
+              </p>
             </div>
-            <p className="px-3 pb-2 text-[10px] tracking-[0.16em] text-muted uppercase">
-              {entry ? 'work item input' : (node.definition?.style ?? 'undefined')}
-            </p>
-          </div>
-        )
-      })}
+          );
+        })}
+      </div>
 
       {highlight ? (
         <div className="pointer-events-none absolute right-3 bottom-3 left-3 border border-signal bg-surface/95 px-3 py-2 text-sm text-signal">
@@ -419,18 +559,18 @@ export const WorkflowCanvas = ({
         </div>
       ) : null}
     </div>
-  )
-}
+  );
+};
 
 type PortHandleProps = {
-  readonly portId: string
-  readonly kind: 'input' | 'output'
-  readonly label: string
-  readonly side: 'left' | 'right'
-  readonly disabled: boolean
-  readonly onPointerDown: (event: ReactPointerEvent) => void
-  readonly onActivate: () => void
-}
+  readonly portId: string;
+  readonly kind: "input" | "output";
+  readonly label: string;
+  readonly side: "left" | "right";
+  readonly disabled: boolean;
+  readonly onPointerDown: (event: ReactPointerEvent) => void;
+  readonly onActivate: () => void;
+};
 
 const PortHandle = ({
   portId,
@@ -442,7 +582,7 @@ const PortHandle = ({
   onActivate,
 }: PortHandleProps) => (
   <div
-    className={`flex items-center gap-2 ${side === 'right' ? 'flex-row-reverse' : 'flex-row'}`}
+    className={`flex items-center gap-2 ${side === "right" ? "flex-row-reverse" : "flex-row"}`}
   >
     <button
       type="button"
@@ -452,10 +592,10 @@ const PortHandle = ({
       disabled={disabled}
       onPointerDown={onPointerDown}
       onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault()
-          event.stopPropagation()
-          onActivate()
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          event.stopPropagation();
+          onActivate();
         }
       }}
       className="-m-2 flex items-center justify-center rounded-full p-2 disabled:opacity-50"
@@ -465,62 +605,64 @@ const PortHandle = ({
         style={{ width: PORT_SIZE, height: PORT_SIZE }}
       />
     </button>
-    <span className="max-w-[4.5rem] truncate text-[11px] text-muted">{label}</span>
+    <span className="max-w-[4.5rem] truncate text-[11px] text-muted">
+      {label}
+    </span>
   </div>
-)
+);
 
 const isPortTarget = (target: EventTarget | null): boolean => {
   if (!(target instanceof Element)) {
-    return false
+    return false;
   }
-  return target.closest('[data-workflow-port]') !== null
-}
+  return target.closest("[data-workflow-port]") !== null;
+};
 
 const portUnderPoint = (
   clientX: number,
   clientY: number,
-): { readonly portId: string; readonly kind: 'input' | 'output' } | null => {
-  const element = document.elementFromPoint(clientX, clientY)
+): { readonly portId: string; readonly kind: "input" | "output" } | null => {
+  const element = document.elementFromPoint(clientX, clientY);
   if (!(element instanceof Element)) {
-    return null
+    return null;
   }
-  const port = element.closest('[data-workflow-port]')
+  const port = element.closest("[data-workflow-port]");
   if (!(port instanceof HTMLElement)) {
-    return null
+    return null;
   }
-  const portId = port.dataset.workflowPort
-  const kind = port.dataset.workflowPortKind
-  if (!portId || (kind !== 'input' && kind !== 'output')) {
-    return null
+  const portId = port.dataset.workflowPort;
+  const kind = port.dataset.workflowPortKind;
+  if (!portId || (kind !== "input" && kind !== "output")) {
+    return null;
   }
-  return { portId, kind }
-}
+  return { portId, kind };
+};
 
 const nodeHeight = (node: WorkflowNode): number => {
-  const rows = Math.max(node.inputs.length, node.outputs.length, 1)
-  return HEADER_HEIGHT + rows * PORT_ROW + 28
-}
+  const rows = Math.max(node.inputs.length, node.outputs.length, 1);
+  return HEADER_HEIGHT + rows * PORT_ROW + 28;
+};
 
 const buildPortCenters = (nodes: readonly WorkflowNode[]) => {
-  const centers = new Map<string, { x: number; y: number }>()
+  const centers = new Map<string, { x: number; y: number }>();
   for (const node of nodes) {
     node.inputs.forEach((port, index) => {
       centers.set(port.id, {
         x: node.position.x,
         y: node.position.y + HEADER_HEIGHT + index * PORT_ROW + PORT_ROW / 2,
-      })
-    })
+      });
+    });
     node.outputs.forEach((port, index) => {
       centers.set(port.id, {
         x: node.position.x + NODE_WIDTH,
         y: node.position.y + HEADER_HEIGHT + index * PORT_ROW + PORT_ROW / 2,
-      })
-    })
+      });
+    });
   }
-  return centers
-}
+  return centers;
+};
 
 const bezier = (x1: number, y1: number, x2: number, y2: number): string => {
-  const dx = Math.max(40, Math.abs(x2 - x1) * 0.45)
-  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
-}
+  const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+};

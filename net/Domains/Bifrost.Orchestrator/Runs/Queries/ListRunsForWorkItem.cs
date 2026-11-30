@@ -31,6 +31,7 @@ public static class ListRunsForWorkItemHandler
                     Position = x.Position,
                     CreatedAt = x.CreatedAt,
                     Outcome = x.Outcome,
+                    OutcomeReason = x.OutcomeReason,
                 }),
             ],
         };

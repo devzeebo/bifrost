@@ -20,6 +20,7 @@ import type {
   SkillVersionSummary,
   SuiteEvalSummary,
 } from '../../capabilities/types'
+import { ConfirmDialog } from '../molecules/ConfirmDialog'
 import { ProposalCard } from '../molecules/ProposalCard'
 
 const emptyBusyEvalIds: ReadonlySet<string> = new Set()
@@ -90,6 +91,10 @@ export const SuitePanel = ({
   const [openScriptId, setOpenScriptId] = useState<string | null>(null)
   const [kindError, setKindError] = useState<string | null>(null)
   const [kindBusyKey, setKindBusyKey] = useState<string | null>(null)
+  const [pendingRetire, setPendingRetire] = useState<{
+    readonly id: string
+    readonly isLast: boolean
+  } | null>(null)
   const anyCaseBusy = busyEvalIds.size > 0
 
   if (criteria.length === 0) {
@@ -97,7 +102,8 @@ export const SuitePanel = ({
       <section className="flex flex-col gap-3">
         <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Suite</h2>
         <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">
-          No criteria yet. Decompose the ask into independent, eval-backed criteria.
+          No criteria yet. Ask the workshop chat to draft independent, eval-backed criteria from
+          the ask.
         </p>
       </section>
     )
@@ -269,14 +275,7 @@ export const SuitePanel = ({
                               type="button"
                               className="border border-line px-3 py-1 text-xs tracking-[0.12em] text-signal uppercase"
                               onClick={() => {
-                                const confirmed = isLast
-                                  ? window.confirm(
-                                      'This is the last eval behind its criterion. Retiring it should retire the criterion too so the layers stay one agreement. Continue?',
-                                    )
-                                  : window.confirm('Retire this eval?')
-                                if (confirmed) {
-                                  void onRetire(item.id)
-                                }
+                                setPendingRetire({ id: item.id, isLast })
                               }}
                             >
                               Retire
@@ -330,6 +329,24 @@ export const SuitePanel = ({
           )
         })}
       </div>
+      {pendingRetire !== null ? (
+        <ConfirmDialog
+          title="Retire eval"
+          message={
+            pendingRetire.isLast
+              ? 'This is the last eval behind its criterion. Retiring it should retire the criterion too so the layers stay one agreement. Continue?'
+              : 'Retire this eval?'
+          }
+          confirmLabel="Retire"
+          danger
+          onConfirm={() => {
+            const evalId = pendingRetire.id
+            setPendingRetire(null)
+            void onRetire(evalId)
+          }}
+          onCancel={() => setPendingRetire(null)}
+        />
+      ) : null}
     </section>
   )
 }

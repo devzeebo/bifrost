@@ -10,6 +10,7 @@ import type {
   CapabilityVersionDetail,
   VersionSummary,
 } from '../../capabilities/types'
+import { ConfirmDialog } from '../molecules/ConfirmDialog'
 
 type CapabilityVersionPanelProps = {
   readonly capabilityId: string
@@ -30,6 +31,7 @@ export const CapabilityVersionPanel = ({
     readonly right: CapabilityVersionDetail
   } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [pendingRestoreId, setPendingRestoreId] = useState<string | null>(null)
 
   const reload = async () => {
     try {
@@ -75,9 +77,6 @@ export const CapabilityVersionPanel = ({
   }
 
   const restore = async (versionId: string) => {
-    if (!window.confirm('Restore this version as a new draft? History will not be rewritten.')) {
-      return
-    }
     setBusy(true)
     try {
       await restoreCapabilityVersion({ id: capabilityId, versionId })
@@ -119,7 +118,7 @@ export const CapabilityVersionPanel = ({
                   type="button"
                   className="text-xs tracking-[0.12em] text-signal uppercase disabled:opacity-50"
                   disabled={busy}
-                  onClick={() => void restore(version.versionId)}
+                  onClick={() => setPendingRestoreId(version.versionId)}
                 >
                   Restore
                 </button>
@@ -161,6 +160,21 @@ export const CapabilityVersionPanel = ({
         {selected ? <CapabilityVersionReadOnly detail={selected} /> : null}
         {compare ? <CapabilityVersionCompare left={compare.left} right={compare.right} /> : null}
       </div>
+      {pendingRestoreId !== null ? (
+        <ConfirmDialog
+          title="Restore version"
+          message="Restore this version as a new draft? History will not be rewritten."
+          confirmLabel="Restore"
+          danger
+          busy={busy}
+          onConfirm={() => {
+            const versionId = pendingRestoreId
+            setPendingRestoreId(null)
+            void restore(versionId)
+          }}
+          onCancel={() => setPendingRestoreId(null)}
+        />
+      ) : null}
     </section>
   )
 }

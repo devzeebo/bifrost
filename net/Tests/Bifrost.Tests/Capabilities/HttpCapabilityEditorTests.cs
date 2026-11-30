@@ -3,6 +3,9 @@ extern alias Skills;
 using System.Net;
 using System.Text;
 using Bifrost.Skills.Contracts;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Shouldly;
@@ -60,6 +63,50 @@ public class HttpCapabilityEditorTests
 
         turn.Effects.ShouldNotBeNull();
         turn.Effects!.ShouldContain(e => e.Kind == "AmendAsk");
+    }
+
+    [Fact]
+    public void capability_editor_section_binds_credentials_from_configuration()
+    {
+        using var provider = BuildProvider(
+            new Dictionary<string, string?>
+            {
+                ["CapabilityEditor:BaseUrl"] = "https://editor.test/v1/",
+                ["CapabilityEditor:ApiKey"] = "test-key",
+                ["CapabilityEditor:Model"] = "test-model",
+            }
+        );
+
+        var options = provider.GetRequiredService<IOptions<CapabilityEditorOptions>>().Value;
+
+        options.BaseUrl.ShouldBe("https://editor.test/v1/");
+        options.ApiKey.ShouldBe("test-key");
+        options.Model.ShouldBe("test-model");
+    }
+
+    [Fact]
+    public async Task unconfigured_editor_resolves_and_uses_scripted_stub()
+    {
+        using var provider = BuildProvider(new Dictionary<string, string?>());
+
+        var editor = provider.GetRequiredService<ICapabilityEditor>();
+        var turn = await editor.Compose(
+            SampleContext(),
+            "reword ask: A clearer ask.",
+            CancellationToken.None
+        );
+
+        turn.Effects.ShouldNotBeNull();
+        turn.Effects!.ShouldContain(e => e.Kind == "AmendAsk");
+    }
+
+    static ServiceProvider BuildProvider(IDictionary<string, string?> settings)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddCapabilityEditor(configuration);
+        return services.BuildServiceProvider();
     }
 
     static HttpCapabilityEditor CreateEditor(

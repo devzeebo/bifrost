@@ -19,6 +19,7 @@ public static class ListRunsForWorkItemApi
             public required int Position { get; init; }
             public required DateTimeOffset CreatedAt { get; init; }
             public RunOutcome? Outcome { get; init; }
+            public string? OutcomeReason { get; init; }
         }
 
         public required IReadOnlyList<Item> Items { get; init; }

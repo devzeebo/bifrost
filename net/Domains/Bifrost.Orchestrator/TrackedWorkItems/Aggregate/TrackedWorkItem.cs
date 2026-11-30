@@ -11,6 +11,8 @@ public class TrackedWorkItem
     public Guid? HolderId { get; set; }
     public int HoldCount { get; set; }
     public bool ScheduleDispatch { get; set; } = true;
+    public Guid? RootWorkItemId { get; set; }
+    public bool Hidden { get; set; }
 
     public void Apply(TrackedWorkItemCreated e)
     {
@@ -19,6 +21,7 @@ public class TrackedWorkItem
         HolderId = null;
         HoldCount = 0;
         ScheduleDispatch = e.ScheduleDispatch;
+        RootWorkItemId = e.RootWorkItemId;
     }
 
     public void Apply(TrackedWorkItemClaimed e)
@@ -66,6 +69,8 @@ public class TrackedWorkItem
         Status = TrackedWorkItemStatuses.Canceled;
         HolderId = null;
     }
+
+    public void Apply(TrackedWorkItemHidden _) => Hidden = true;
 
     public void EnsureExpected(JsonObject? expected)
     {

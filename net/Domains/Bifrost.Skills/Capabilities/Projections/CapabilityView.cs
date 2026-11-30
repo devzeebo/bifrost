@@ -13,6 +13,7 @@ public class CapabilityView : SingleStreamProjection<CapabilityView.Model, Guid>
         public string SkillMarkdown { get; init; } = "";
         public Guid? CurrentCapabilityVersionId { get; init; }
         public Guid? CurrentSkillVersionId { get; init; }
+        public Guid? PublishedSkillVersionId { get; init; }
         public Guid? DerivedAgainstCapabilityVersionId { get; init; }
         public Guid? DerivedAgainstSuiteRunId { get; init; }
         public IReadOnlyList<CriterionSnapshot> Criteria { get; init; } = [];
@@ -93,6 +94,12 @@ public class CapabilityView : SingleStreamProjection<CapabilityView.Model, Guid>
             CurrentSkillVersionId = e.VersionId,
             LastRecordedSkillSnapshot = e.Snapshot,
             HasUnsavedSkillDraft = false,
+        };
+
+    public Model Apply(SkillPublished e, Model view) =>
+        view with
+        {
+            PublishedSkillVersionId = e.VersionId,
         };
 
     public Model Apply(CapabilityRestored e, Model view) =>

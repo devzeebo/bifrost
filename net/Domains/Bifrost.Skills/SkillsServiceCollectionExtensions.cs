@@ -29,6 +29,7 @@ public static class SkillsServiceCollectionExtensions
             services.Command<RetireCapabilityEvalApi.Command>();
             services.Command<RenameCapabilityApi.Command>();
             services.Command<SaveDerivedSkillApi.Command>();
+            services.Command<PublishSkillApi.Command>();
             services.Command<RestoreCapabilityVersionApi.Command>();
             services.Command<RestoreSkillVersionApi.Command>();
             services.Command<PostCapabilityChatMessageApi.Command>();

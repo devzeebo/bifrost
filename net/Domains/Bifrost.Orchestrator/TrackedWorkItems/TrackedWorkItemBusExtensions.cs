@@ -30,6 +30,8 @@ public static class TrackedWorkItemBusExtensions
             services.Command<FailExecutingTrackedWorkItemApi.Command>();
             services.Command<CancelTrackedWorkItemApi.Command>();
             services.Command<ApplyCancelTrackedWorkItemApi.Command>();
+            services.Command<HideTrackedWorkItemApi.Command>();
+            services.Command<ReplaceRunDataApi.Command>();
             return services;
         }
 

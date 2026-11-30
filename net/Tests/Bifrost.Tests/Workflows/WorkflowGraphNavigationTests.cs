@@ -67,4 +67,36 @@ public class WorkflowGraphNavigationTests
 
         recorded[portId.ToString("D")]!.GetValue<int>().ShouldBe(7);
     }
+
+    [Fact]
+    public void record_produced_outputs_unwraps_bare_port_name_map()
+    {
+        var portId = Guid.NewGuid();
+        var node = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "n1",
+            Position = new NodePosition { X = 0, Y = 0 },
+            Inputs = [],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = portId,
+                    Name = "out",
+                    Schema = true,
+                },
+            ],
+        };
+
+        var recorded = WorkflowGraphNavigation.RecordProducedOutputs(
+            node,
+            new JsonObject
+            {
+                ["out"] = new JsonObject { ["a value"] = "has a value" },
+            }
+        );
+
+        recorded[portId.ToString("D")]!["a value"]!.GetValue<string>().ShouldBe("has a value");
+    }
 }

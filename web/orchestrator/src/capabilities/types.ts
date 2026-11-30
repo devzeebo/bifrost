@@ -145,6 +145,7 @@ export type CapabilityDetail = {
   readonly skillMarkdown: string
   readonly currentCapabilityVersionId: string | null
   readonly currentSkillVersionId: string | null
+  readonly publishedSkillVersionId: string | null
   readonly derivedAgainstCapabilityVersionId: string | null
   readonly derivedAgainstSuiteRunId: string | null
   readonly hasUnsavedCapabilityDraft: boolean

@@ -1,14 +1,11 @@
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
 import type { WorkerNode } from '../status/workerNodes'
-import type { TrackedWorkItem } from '../workItems/types'
 import { routeTree } from '../routeTree.gen'
 
 const nodeId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
-const pendingId = '11111111-1111-1111-1111-111111111111'
-const heldId = '22222222-2222-2222-2222-222222222222'
 
 describe('status route', () => {
   withAspect(reset_page, reset_page)
@@ -51,43 +48,22 @@ describe('status route', () => {
     },
   })
 
-  test('shows pending queue and held work', {
-    given: {
-      a_worker_with_pending_and_held_work,
-    },
-    when: {
-      the_status_page_opens,
-    },
-    then: {
-      pending_item_is_listed,
-      held_item_is_listed,
-    },
-  })
-
-  test('create workflow work item form attaches then tracks', {
+  test('does not show work item queues', {
     given: {
       a_live_worker,
-      a_workflow_library,
     },
     when: {
       the_status_page_opens,
-      the_create_form_is_opened,
-      a_workflow_work_item_is_submitted,
     },
     then: {
-      attach_and_track_were_posted,
-      the_submitted_link_is_shown,
+      work_item_sections_are_absent,
     },
   })
 })
 
 type Context = {
   nodes: readonly WorkerNode[]
-  pending: readonly TrackedWorkItem[]
-  held: readonly TrackedWorkItem[]
   pollFails: boolean
-  workflows: readonly { id: string; name: string }[]
-  posts: string[]
 }
 
 function reset_page(this: Context) {
@@ -95,15 +71,7 @@ function reset_page(this: Context) {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   this.nodes = []
-  this.pending = []
-  this.held = []
   this.pollFails = false
-  this.workflows = []
-  this.posts = []
-}
-
-function a_workflow_library(this: Context) {
-  this.workflows = [{ id: nodeId, name: 'bdd workflow' }]
 }
 
 function a_live_worker(this: Context) {
@@ -116,57 +84,21 @@ function a_live_worker(this: Context) {
       lastHeartbeatAt: new Date().toISOString(),
     },
   ]
-  this.pending = []
-  this.held = []
 }
 
 function the_poll_fails(this: Context) {
   this.pollFails = true
   this.nodes = []
-  this.pending = []
-  this.held = []
 }
 
 function no_workers(this: Context) {
   this.pollFails = false
   this.nodes = []
-  this.pending = []
-  this.held = []
-}
-
-function a_worker_with_pending_and_held_work(this: Context) {
-  this.pollFails = false
-  this.nodes = [
-    {
-      id: nodeId,
-      isAvailable: true,
-      isOnline: true,
-      lastHeartbeatAt: new Date().toISOString(),
-    },
-  ]
-  this.pending = [
-    {
-      id: pendingId,
-      status: 'pending',
-      holderId: null,
-    },
-  ]
-  this.held = [
-    {
-      id: heldId,
-      status: 'claimed',
-      holderId: nodeId,
-    },
-  ]
 }
 
 async function the_status_page_opens(this: Context) {
   const pollFails = this.pollFails
   const nodes = this.nodes
-  const pending = this.pending
-  const held = this.held
-  const workflows = this.workflows
-  const context = this
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -178,23 +110,6 @@ async function the_status_page_opens(this: Context) {
       if (url.includes('/list-worker-nodes')) {
         return jsonResponse(nodes)
       }
-      if (url.includes('/list-pending-tracked-work-items')) {
-        return jsonResponse({ items: pending })
-      }
-      if (url.includes('/list-tracked-work-items-held-by/')) {
-        return jsonResponse({ items: held })
-      }
-      if (url.includes('/list-workflows')) {
-        return jsonResponse({ items: workflows })
-      }
-      if (url.includes('/create-attached-work-item') && method === 'POST') {
-        context.posts.push('attach')
-        return new Response(null, { status: 204 })
-      }
-      if (url.includes('/create-tracked-work-item') && method === 'POST') {
-        context.posts.push('track')
-        return new Response(null, { status: 204 })
-      }
       throw new Error(`unexpected fetch ${method} ${url}`)
     }),
   )
@@ -205,26 +120,6 @@ async function the_status_page_opens(this: Context) {
   })
   render(<RouterProvider router={router} />)
   await router.load()
-}
-
-async function the_create_form_is_opened() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Create workflow work item' }))
-  expect(await screen.findByText('Workflow work item')).toBeInTheDocument()
-}
-
-async function a_workflow_work_item_is_submitted() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
-}
-
-async function attach_and_track_were_posted(this: Context) {
-  await vi.waitFor(() => {
-    expect(this.posts).toEqual(['attach', 'track'])
-  })
-}
-
-async function the_submitted_link_is_shown() {
-  expect(await screen.findByText(/Submitted/)).toBeInTheDocument()
-  expect(screen.queryByText('Workflow work item')).not.toBeInTheDocument()
 }
 
 async function orchestrator_is_reachable() {
@@ -249,14 +144,12 @@ async function roster_is_empty() {
   expect(await screen.findByText('No worker nodes are registered.')).toBeInTheDocument()
 }
 
-async function pending_item_is_listed() {
-  expect(await screen.findByText('Pending queue')).toBeInTheDocument()
-  expect(screen.getByText('11111111')).toBeInTheDocument()
-}
-
-async function held_item_is_listed() {
-  expect(await screen.findByText('Held work')).toBeInTheDocument()
-  expect(screen.getByText('22222222')).toBeInTheDocument()
+async function work_item_sections_are_absent() {
+  expect(await screen.findByText('Reachable')).toBeInTheDocument()
+  expect(screen.queryByText('Pending queue')).not.toBeInTheDocument()
+  expect(screen.queryByText('Held work')).not.toBeInTheDocument()
+  expect(screen.queryByText('Recent history')).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Create workflow work item' })).not.toBeInTheDocument()
 }
 
 const jsonResponse = (body: unknown): Response =>

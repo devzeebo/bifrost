@@ -211,6 +211,31 @@ public static class WorkflowGraphNavigation
             return outputs;
         }
 
+        // Bare succeed data that is already a complete port-name map (older runs / natural
+        // `{ out: value }` returns) — extract per-port values instead of nesting the map.
+        if (
+            workItemData is JsonObject bareNamed
+            && node.Outputs.Count > 0
+            && node.Outputs.All(port =>
+                bareNamed.ContainsKey(port.Name) || bareNamed.ContainsKey(port.Id.ToString("D"))
+            )
+        )
+        {
+            foreach (var port in node.Outputs)
+            {
+                if (bareNamed.TryGetPropertyValue(port.Name, out var byName))
+                {
+                    outputs[port.Id.ToString("D")] = byName?.DeepClone();
+                }
+                else if (bareNamed.TryGetPropertyValue(port.Id.ToString("D"), out var byId))
+                {
+                    outputs[port.Id.ToString("D")] = byId?.DeepClone();
+                }
+            }
+
+            return outputs;
+        }
+
         foreach (var port in node.Outputs)
         {
             outputs[port.Id.ToString("D")] = defaultValue?.DeepClone();

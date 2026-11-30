@@ -5,6 +5,7 @@ import {
   createCapability,
   getCapability,
   listCapabilities,
+  publishSkill,
 } from './api'
 
 describe('capability api', () => {
@@ -43,6 +44,18 @@ describe('capability api', () => {
     },
     then: {
       create_was_posted,
+    },
+  })
+
+  test('publishSkill posts the capability id', {
+    given: {
+      an_empty_success_response,
+    },
+    when: {
+      publishing_a_skill,
+    },
+    then: {
+      publish_was_posted,
     },
   })
 
@@ -203,6 +216,7 @@ function the_detail_is_returned(this: Context) {
     skillMarkdown: '',
     currentCapabilityVersionId: '22222222-2222-2222-2222-222222222222',
     currentSkillVersionId: null,
+    publishedSkillVersionId: null,
     derivedAgainstCapabilityVersionId: null,
     derivedAgainstSuiteRunId: null,
     hasUnsavedCapabilityDraft: false,
@@ -214,6 +228,20 @@ function the_detail_is_returned(this: Context) {
       evalsChanged: false,
     },
   })
+}
+
+async function publishing_a_skill(this: Context) {
+  await publishSkill({ id: '11111111-1111-1111-1111-111111111111' })
+}
+
+function publish_was_posted(this: Context) {
+  expect(this.fetchMock).toHaveBeenCalledWith(
+    '/publish-skill',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ id: '11111111-1111-1111-1111-111111111111' }),
+    }),
+  )
 }
 
 function create_was_posted(this: Context) {

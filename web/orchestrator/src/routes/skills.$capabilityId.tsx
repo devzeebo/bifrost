@@ -158,7 +158,8 @@ const CapabilityPage = () => {
       />
       <DerivedSkillPanel
         capabilityId={capability.id}
-        hasPublishedSkill={capability.hasPublishedSkill}
+        currentSkillVersionId={capability.currentSkillVersionId}
+        publishedSkillVersionId={capability.publishedSkillVersionId}
         skillMarkdown={capability.skillMarkdown}
         hasUnsavedSkillDraft={capability.hasUnsavedSkillDraft}
         isSkillStale={capability.isSkillStale}
@@ -166,6 +167,9 @@ const CapabilityPage = () => {
         onRestored={async () => {
           await reload()
           await evalRuns.reload()
+        }}
+        onPublished={async () => {
+          await reload()
         }}
       />
       <CapabilityVersionPanel

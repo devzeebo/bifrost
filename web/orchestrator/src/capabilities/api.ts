@@ -137,6 +137,10 @@ export const saveDerivedSkill = async (input: {
   await postEmpty('/save-derived-skill', input)
 }
 
+export const publishSkill = async (input: { readonly id: string }): Promise<void> => {
+  await postEmpty('/publish-skill', input)
+}
+
 export const restoreCapabilityVersion = async (input: {
   readonly id: string
   readonly versionId: string
@@ -462,6 +466,7 @@ const parseCapabilityDetail = (value: unknown): CapabilityDetail => {
     skillMarkdown,
     currentCapabilityVersionId: optionalGuid(value['currentCapabilityVersionId']),
     currentSkillVersionId: optionalGuid(value['currentSkillVersionId']),
+    publishedSkillVersionId: optionalGuid(value['publishedSkillVersionId']),
     derivedAgainstCapabilityVersionId: optionalGuid(value['derivedAgainstCapabilityVersionId']),
     derivedAgainstSuiteRunId: optionalGuid(value['derivedAgainstSuiteRunId']),
     hasUnsavedCapabilityDraft,

@@ -87,7 +87,7 @@ dump_failed_containers() {
 trap cleanup EXIT INT TERM
 
 echo "Building standalone node workload image (bifrost/node)…"
-docker build -f "$ROOT/docker/cleanroom-base.Dockerfile" -t clanker-cleanroom/base "$ROOT"
+docker build --pull -f "$ROOT/docker/cleanroom-base.Dockerfile" -t clanker-cleanroom/base "$ROOT"
 docker build -f "$ROOT/docker/node.Dockerfile" -t bifrost/node "$ROOT"
 
 echo "Starting Bifrost Docker stack…"

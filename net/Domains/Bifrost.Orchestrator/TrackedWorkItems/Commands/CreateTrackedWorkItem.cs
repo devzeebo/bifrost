@@ -5,6 +5,7 @@ using Bifrost.TrackedWorkItems.Dispatch;
 using Bifrost.TrackedWorkItems.Events;
 using Bifrost.TrackedWorkItems.Projections;
 using Bifrost.TrackedWorkItems.Services;
+using Bifrost.Workflows.Contracts;
 using Bifrost.WorkItems.Contracts;
 using Marten;
 using Wolverine;
@@ -41,9 +42,15 @@ public static class CreateTrackedWorkItemHandler
         }
 
         // Classify before mirror/stream so a ledger get failure leaves no partial create.
-        await bus.Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
+        var ledger = await bus.Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
             new GetWorkItemApi.Query { Id = command.Id }
         );
+        Guid? rootWorkItemId = WorkItemInputDefaults.TryReadRootWorkItemId(
+            ledger.Metadata,
+            out var parsedRoot
+        )
+            ? parsedRoot
+            : null;
 
         var actor = WorkItemLifecycleActors.ForSystem();
         var status = DefaultWorkItemLifecycle.Definition.InitialStatus;
@@ -70,6 +77,7 @@ public static class CreateTrackedWorkItemHandler
                 Actor = actor,
                 Reason = command.Reason,
                 ScheduleDispatch = command.ScheduleDispatch,
+                RootWorkItemId = rootWorkItemId,
             }
         );
 

@@ -238,13 +238,58 @@ public class TrackedWorkItemLifecycleTests
     }
 
     [Fact]
+    public async Task cancel_heals_ledger_desync_when_tracked_is_claimed_and_ledger_is_pending()
+    {
+        var client = _factory.CreateClient();
+        var id = await CreateAt(client, TrackedWorkItemStatuses.Claimed);
+
+        // Simulate worker-death mirror that committed without the tracked release append.
+        _factory.WorkItemLedger.Seed(id, TrackedWorkItemStatuses.Pending);
+
+        (
+            await Post(
+                client,
+                "/cancel-tracked-work-item",
+                new
+                {
+                    id,
+                    actor = "orchestrator-ui",
+                    reason = "Canceled from orchestrator UI",
+                    expected = new { status = TrackedWorkItemStatuses.Claimed },
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (await Get(client, id)).Status.ShouldBe(TrackedWorkItemStatuses.Canceled);
+        _factory.WorkItemLedger.StatusOf(id).ShouldBe(TrackedWorkItemStatuses.Canceled);
+    }
+
+    [Fact]
+    public async Task release_heals_when_ledger_already_pending_after_partial_worker_death()
+    {
+        var client = _factory.CreateClient();
+        var id = await CreateAt(client, TrackedWorkItemStatuses.Claimed);
+
+        _factory.WorkItemLedger.Seed(id, TrackedWorkItemStatuses.Pending);
+
+        (
+            await Post(client, "/release-tracked-work-item", Body(id, "dead-worker"))
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var released = await Get(client, id);
+        released.Status.ShouldBe(TrackedWorkItemStatuses.Pending);
+        released.HolderId.ShouldBeNull();
+        _factory.WorkItemLedger.StatusOf(id).ShouldBe(TrackedWorkItemStatuses.Pending);
+    }
+
+    [Fact]
     public async Task ledger_expected_state_rejects_concurrent_mirror()
     {
         var client = _factory.CreateClient();
         var id = await CreateAt(client, TrackedWorkItemStatuses.Claimed);
 
-        // Corrupt the ledger so the mirror CAS fails while orchestrator state is claimed.
-        _factory.WorkItemLedger.Seed(id, TrackedWorkItemStatuses.Running);
+        // Terminal ledger desync must not be clobbered by a start mirror heal.
+        _factory.WorkItemLedger.Seed(id, TrackedWorkItemStatuses.Succeeded);
 
         var item = await Get(client, id);
         var runId = await LatestRunId(client, id);
@@ -256,6 +301,7 @@ public class TrackedWorkItemLifecycleTests
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).ShouldContain("expected state");
         (await Get(client, id)).Status.ShouldBe(TrackedWorkItemStatuses.Claimed);
+        _factory.WorkItemLedger.StatusOf(id).ShouldBe(TrackedWorkItemStatuses.Succeeded);
     }
 
     [Fact]
@@ -278,6 +324,66 @@ public class TrackedWorkItemLifecycleTests
             )
         ).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         (await Get(client, id)).Status.ShouldBe(TrackedWorkItemStatuses.Pending);
+    }
+
+    [Fact]
+    public async Task hide_soft_deletes_succeeded_from_terminal_list()
+    {
+        var client = _factory.CreateClient();
+        var id = await CreateAt(client, TrackedWorkItemStatuses.Succeeded);
+
+        var before = await ListTerminal(client);
+        before.Items.ShouldContain(i => i.Id == id);
+
+        (
+            await Post(
+                client,
+                "/hide-tracked-work-item",
+                new
+                {
+                    id,
+                    actor = "orchestrator-ui",
+                    reason = "Hidden from orchestrator UI",
+                    expected = new { status = TrackedWorkItemStatuses.Succeeded },
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        var afterHide = await Get(client, id);
+        afterHide.Status.ShouldBe(TrackedWorkItemStatuses.Succeeded);
+
+        var after = await ListTerminal(client);
+        after.Items.ShouldNotContain(i => i.Id == id);
+
+        (
+            await Post(
+                client,
+                "/hide-tracked-work-item",
+                new
+                {
+                    id,
+                    actor = "orchestrator-ui",
+                    reason = "Hidden again",
+                    expected = new { status = TrackedWorkItemStatuses.Succeeded },
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        var pending = await CreateAt(client, TrackedWorkItemStatuses.Pending);
+        (
+            await Post(
+                client,
+                "/hide-tracked-work-item",
+                new
+                {
+                    id = pending,
+                    actor = "orchestrator-ui",
+                    reason = "not done",
+                    expected = new { status = TrackedWorkItemStatuses.Pending },
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await Get(client, pending)).Status.ShouldBe(TrackedWorkItemStatuses.Pending);
     }
 
     [Fact]
@@ -507,7 +613,37 @@ public class TrackedWorkItemLifecycleTests
             return id;
         }
 
+        if (status is TrackedWorkItemStatuses.Succeeded)
+        {
+            (
+                await Post(
+                    client,
+                    "/succeed-tracked-work-item",
+                    ReportBody(id, runId, workerId, "done")
+                )
+            ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+            return id;
+        }
+
         throw new InvalidOperationException($"Unsupported setup status '{status}'.");
+    }
+
+    static async Task<ListTerminalTrackedWorkItemsApi.Response> ListTerminal(HttpClient client)
+    {
+        var request = new HttpRequestMessage(
+            new HttpMethod("QUERY"),
+            "/list-terminal-tracked-work-items"
+        )
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return (
+            await response.Content.ReadFromJsonAsync<ListTerminalTrackedWorkItemsApi.Response>(
+                JsonOptions
+            )
+        )!;
     }
 
     static object Body(Guid id, string reason, Guid? workerId = null) =>

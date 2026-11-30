@@ -21,4 +21,6 @@ public class CapabilityIndex : SingleStreamProjection<CapabilityIndex.Model, Gui
         };
 
     public Model Apply(CapabilityRenamed e, Model view) => view with { Name = e.Name };
+
+    public Model Apply(SkillPublished e, Model view) => view with { HasPublishedSkill = true };
 }

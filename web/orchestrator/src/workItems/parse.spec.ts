@@ -94,6 +94,7 @@ function a_run_list_payload(this: Context) {
         position: 1,
         createdAt: '2026-11-09T12:00:00Z',
         outcome: 'abandoned',
+        outcomeReason: 'worker died',
       },
     ],
   }
@@ -144,6 +145,7 @@ function the_run_fields_are_present(this: Context) {
       position: 1,
       createdAt: '2026-11-09T12:00:00Z',
       outcome: 'abandoned',
+      outcomeReason: 'worker died',
     },
   ])
 }

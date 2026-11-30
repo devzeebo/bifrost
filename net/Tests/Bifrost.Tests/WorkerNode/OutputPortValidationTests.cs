@@ -37,22 +37,18 @@ public class OutputPortValidationTests
     }
 
     [Fact]
-    public void duplicate_port_names_keep_distinct_id_keys()
+    public void unique_port_names_map_by_name_onto_id_keys()
     {
         var first = Guid.NewGuid();
         var second = Guid.NewGuid();
         var ports = new[]
         {
-            new OutputPortSpec(first, "result", new JsonObject { ["type"] = "number" }),
-            new OutputPortSpec(second, "result", new JsonObject { ["type"] = "number" }),
+            new OutputPortSpec(first, "alpha", new JsonObject { ["type"] = "number" }),
+            new OutputPortSpec(second, "beta", new JsonObject { ["type"] = "number" }),
         };
         var returned = new JsonObject
         {
-            ["outputs"] = new JsonObject
-            {
-                [first.ToString("D")] = 1,
-                [second.ToString("D")] = 2,
-            },
+            ["outputs"] = new JsonObject { ["alpha"] = 1, ["beta"] = 2 },
         };
 
         OutputPortValidation
@@ -61,6 +57,33 @@ public class OutputPortValidationTests
         failure.ShouldBeNull();
         mapped["outputs"]![first.ToString("D")]!.GetValue<int>().ShouldBe(1);
         mapped["outputs"]![second.ToString("D")]!.GetValue<int>().ShouldBe(2);
+    }
+
+    [Fact]
+    public void top_level_port_name_map_is_treated_as_named_outputs()
+    {
+        var portId = Guid.NewGuid();
+        var ports = new[]
+        {
+            new OutputPortSpec(portId, "out", new JsonObject { ["type"] = "object" }),
+        };
+        var payload = new JsonObject { ["a value"] = "has a value" };
+        var returned = new JsonObject { ["out"] = payload.DeepClone() };
+
+        OutputPortValidation
+            .TryMapAndValidate(returned, ports, out var mapped, out var failure)
+            .ShouldBeTrue();
+        failure.ShouldBeNull();
+        mapped.ContainsKey("bare").ShouldBeFalse();
+        mapped["outputs"]![portId.ToString("D")]!["a value"]!.GetValue<string>()
+            .ShouldBe("has a value");
+
+        var data = OutputPortValidation.BuildSucceededData(
+            new JsonObject { ["node"] = new JsonObject(), ["inputs"] = new JsonObject() },
+            mapped
+        );
+        data["outputs"]![portId.ToString("D")]!["a value"]!.GetValue<string>()
+            .ShouldBe("has a value");
     }
 
     [Fact]

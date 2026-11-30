@@ -18,6 +18,7 @@ public static class GetRunApi
         public required int Position { get; init; }
         public required DateTimeOffset CreatedAt { get; init; }
         public RunOutcome? Outcome { get; init; }
+        public string? OutcomeReason { get; init; }
         public required JsonNode Data { get; init; }
         public required JsonObject Metadata { get; init; }
     }

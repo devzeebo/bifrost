@@ -276,6 +276,52 @@ public class SkillsVersioningTests
         skillVersionsAfterRestore.Items.Count.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task publish_pins_saved_skill_and_rejects_unsaved_draft()
+    {
+        var client = _factory.CreateClient();
+        var id = await CreateCapability(client, "Publishable skill");
+
+        (await Post(client, "/publish-skill", new { id })).StatusCode.ShouldBe(
+            HttpStatusCode.BadRequest
+        );
+
+        (
+            await Post(client, "/save-derived-skill", new { id, markdown = "# Skill\n\nv1." })
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (await Post(client, "/publish-skill", new { id })).StatusCode.ShouldBe(
+            HttpStatusCode.NoContent
+        );
+        var published = await Query<GetCapabilityApi.Response>(client, $"/get-capability/{id}");
+        published.ShouldNotBeNull();
+        published.HasPublishedSkill.ShouldBeTrue();
+        published.PublishedSkillVersionId.ShouldBe(published.CurrentSkillVersionId);
+        var publishedVersionId = published.PublishedSkillVersionId!.Value;
+
+        (await Post(client, "/publish-skill", new { id })).StatusCode.ShouldBe(
+            HttpStatusCode.NoContent
+        );
+        var republished = await Query<GetCapabilityApi.Response>(client, $"/get-capability/{id}");
+        republished.ShouldNotBeNull();
+        republished.PublishedSkillVersionId.ShouldBe(publishedVersionId);
+
+        (
+            await Post(client, "/save-derived-skill", new { id, markdown = "# Skill\n\nv2." })
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var newerDraft = await Query<GetCapabilityApi.Response>(client, $"/get-capability/{id}");
+        newerDraft.ShouldNotBeNull();
+        newerDraft.PublishedSkillVersionId.ShouldBe(publishedVersionId);
+        newerDraft.CurrentSkillVersionId.ShouldNotBe(publishedVersionId);
+
+        (
+            await Post(client, "/restore-skill-version", new { id, versionId = publishedVersionId })
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/publish-skill", new { id })).StatusCode.ShouldBe(
+            HttpStatusCode.BadRequest
+        );
+    }
+
     static async Task<Guid> CreateCapability(HttpClient client, string ask)
     {
         var id = Guid.NewGuid();

@@ -12,4 +12,10 @@ public sealed record TrackedWorkItemCreated
     /// Sticky for the stream lifetime (default true keeps older events dispatchable).
     /// </summary>
     public bool ScheduleDispatch { get; init; } = true;
+
+    /// <summary>
+    /// When set, this tracked item is a node execution of an attached workflow root
+    /// and must not appear on the top-level work-items board.
+    /// </summary>
+    public Guid? RootWorkItemId { get; init; }
 }

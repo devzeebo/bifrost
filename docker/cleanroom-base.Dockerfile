@@ -12,7 +12,7 @@ FROM archlinux:latest
 # user drop + NO_NEW_PRIVS and is a no-op difference on native x86_64 hosts.
 RUN sed -i 's/^#DisableSandboxSyscalls/DisableSandboxSyscalls/' /etc/pacman.conf \
   && grep -q '^DisableSandboxSyscalls' /etc/pacman.conf \
-  && pacman -Sy --noconfirm --needed \
+  && pacman -Syu --noconfirm --needed \
       base-devel git sudo curl ca-certificates \
   && useradd -m aur \
   && echo 'aur ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/aur \

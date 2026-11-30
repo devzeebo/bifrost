@@ -1,5 +1,5 @@
-import { parseWorkItemRunList, TrackedWorkItemError } from './parse'
-import type { WorkItemRun } from './types'
+import { parseWorkItemRunDetail, parseWorkItemRunList, TrackedWorkItemError } from './parse'
+import type { WorkItemRun, WorkItemRunDetail } from './types'
 
 export const fetchRunsForWorkItem = async (
   workItemId: string,
@@ -16,4 +16,19 @@ export const fetchRunsForWorkItem = async (
     throw new TrackedWorkItemError(`Orchestrator returned ${response.status}`)
   }
   return parseWorkItemRunList(await response.json())
+}
+
+export const fetchRun = async (runId: string): Promise<WorkItemRunDetail> => {
+  const response = await fetch(`/get-run/${runId}`, {
+    method: 'QUERY',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+    },
+    body: '{}',
+  })
+  if (!response.ok) {
+    throw new TrackedWorkItemError(`Orchestrator returned ${response.status}`, response.status)
+  }
+  return parseWorkItemRunDetail(await response.json())
 }

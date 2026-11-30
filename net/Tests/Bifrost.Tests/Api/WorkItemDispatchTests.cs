@@ -3,8 +3,10 @@ extern alias Orchestrator;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
+using Bifrost.Workflows.Contracts;
 using Marten;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -90,6 +92,161 @@ public class WorkItemDispatchTests
         pending.Items.ShouldNotContain(i => i.Id == claimedId);
         pending.Items.Single(i => i.Id == pendingId).Status.ShouldBe(TrackedWorkItemStatuses.Pending);
         pending.Items.Single(i => i.Id == pendingId).HolderId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task active_query_lists_claimed_executing_and_excludes_pending()
+    {
+        var client = _factory.CreateClient();
+        var workerId = await RegisterWorker();
+        var pendingId = Guid.NewGuid();
+        var claimedId = Guid.NewGuid();
+        var executingId = Guid.NewGuid();
+        _factory.WorkItemLedger.Seed(pendingId);
+        _factory.WorkItemLedger.Seed(claimedId);
+        _factory.WorkItemLedger.Seed(executingId);
+
+        (await Post(client, "/create-tracked-work-item", Body(pendingId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(claimedId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(executingId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (
+            await Post(client, "/claim-tracked-work-item", Body(claimedId, "dispatch", workerId))
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (
+            await Post(
+                client,
+                "/begin-executing-tracked-work-item",
+                new
+                {
+                    id = executingId,
+                    actor = WorkItemLifecycleActors.Orchestrator,
+                    reason = "workflow",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (await Get(client, executingId)).Status.ShouldBe(TrackedWorkItemStatuses.Executing);
+
+        var active = await ListActive(client);
+        active.Items.ShouldContain(i => i.Id == claimedId);
+        active.Items.ShouldContain(i => i.Id == executingId);
+        active.Items.ShouldNotContain(i => i.Id == pendingId);
+        active.Items.Single(i => i.Id == claimedId).Status.ShouldBe(TrackedWorkItemStatuses.Claimed);
+        active.Items.Single(i => i.Id == claimedId).HolderId.ShouldBe(workerId);
+        var executing = active.Items.Single(i => i.Id == executingId);
+        executing.Status.ShouldBe(TrackedWorkItemStatuses.Executing);
+        executing.HolderId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task terminal_query_lists_canceled_and_excludes_pending()
+    {
+        var client = _factory.CreateClient();
+        var pendingId = Guid.NewGuid();
+        var canceledId = Guid.NewGuid();
+        _factory.WorkItemLedger.Seed(pendingId);
+        _factory.WorkItemLedger.Seed(canceledId);
+
+        (await Post(client, "/create-tracked-work-item", Body(pendingId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(canceledId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (
+            await Post(
+                client,
+                "/cancel-tracked-work-item",
+                new
+                {
+                    id = canceledId,
+                    actor = "alice",
+                    reason = "stop",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (await Get(client, canceledId)).Status.ShouldBe(TrackedWorkItemStatuses.Canceled);
+
+        var terminal = await ListTerminal(client);
+        terminal.Items.ShouldContain(i => i.Id == canceledId);
+        terminal.Items.ShouldNotContain(i => i.Id == pendingId);
+        var canceled = terminal.Items.Single(i => i.Id == canceledId);
+        canceled.Status.ShouldBe(TrackedWorkItemStatuses.Canceled);
+        canceled.HolderId.ShouldBeNull();
+        canceled.CompletedAt.ShouldNotBeNull();
+
+        var pending = await ListPending(client);
+        pending.Items.ShouldContain(i => i.Id == pendingId);
+        pending.Items.ShouldNotContain(i => i.Id == canceledId);
+    }
+
+    [Fact]
+    public async Task board_queries_exclude_node_execution_children()
+    {
+        var client = _factory.CreateClient();
+        var workerId = await RegisterWorker();
+        var rootId = Guid.NewGuid();
+        var childPendingId = Guid.NewGuid();
+        var childClaimedId = Guid.NewGuid();
+        var childCanceledId = Guid.NewGuid();
+        var standaloneId = Guid.NewGuid();
+        var childMetadata = new JsonObject
+        {
+            [WorkItemInputDefaults.MetadataRootWorkItemIdKey] = rootId.ToString("D"),
+        };
+
+        _factory.WorkItemLedger.Seed(standaloneId);
+        _factory.WorkItemLedger.Seed(childPendingId, metadata: childMetadata);
+        _factory.WorkItemLedger.Seed(childClaimedId, metadata: childMetadata);
+        _factory.WorkItemLedger.Seed(childCanceledId, metadata: childMetadata);
+
+        (await Post(client, "/create-tracked-work-item", Body(standaloneId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(childPendingId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(childClaimedId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await Post(client, "/create-tracked-work-item", Body(childCanceledId, "accept")))
+            .StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        (
+            await Post(client, "/claim-tracked-work-item", Body(childClaimedId, "dispatch", workerId))
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (
+            await Post(
+                client,
+                "/cancel-tracked-work-item",
+                new
+                {
+                    id = childCanceledId,
+                    actor = "alice",
+                    reason = "stop",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        await using var session = _factory
+            .Services.GetRequiredService<IDocumentStore>()
+            .LightweightSession();
+        var childProjected = await session.LoadAsync<TrackedWorkItemModel>(childPendingId);
+        childProjected.ShouldNotBeNull();
+        childProjected!.RootWorkItemId.ShouldBe(rootId);
+        var standaloneProjected = await session.LoadAsync<TrackedWorkItemModel>(standaloneId);
+        standaloneProjected.ShouldNotBeNull();
+        standaloneProjected!.RootWorkItemId.ShouldBeNull();
+
+        var pending = await ListPending(client);
+        pending.Items.ShouldContain(i => i.Id == standaloneId);
+        pending.Items.ShouldNotContain(i => i.Id == childPendingId);
+
+        var active = await ListActive(client);
+        active.Items.ShouldNotContain(i => i.Id == childClaimedId);
+
+        var terminal = await ListTerminal(client);
+        terminal.Items.ShouldNotContain(i => i.Id == childCanceledId);
     }
 
     [Fact]
@@ -478,6 +635,42 @@ public class WorkItemDispatchTests
         response.EnsureSuccessStatusCode();
         return (
             await response.Content.ReadFromJsonAsync<ListPendingTrackedWorkItemsApi.Response>(
+                JsonOptions
+            )
+        )!;
+    }
+
+    static async Task<ListActiveTrackedWorkItemsApi.Response> ListActive(HttpClient client)
+    {
+        var request = new HttpRequestMessage(
+            new HttpMethod("QUERY"),
+            "/list-active-tracked-work-items"
+        )
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return (
+            await response.Content.ReadFromJsonAsync<ListActiveTrackedWorkItemsApi.Response>(
+                JsonOptions
+            )
+        )!;
+    }
+
+    static async Task<ListTerminalTrackedWorkItemsApi.Response> ListTerminal(HttpClient client)
+    {
+        var request = new HttpRequestMessage(
+            new HttpMethod("QUERY"),
+            "/list-terminal-tracked-work-items"
+        )
+        {
+            Content = JsonContent.Create(new { }),
+        };
+        var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return (
+            await response.Content.ReadFromJsonAsync<ListTerminalTrackedWorkItemsApi.Response>(
                 JsonOptions
             )
         )!;

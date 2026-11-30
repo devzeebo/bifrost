@@ -79,7 +79,7 @@ function the_statement_is_shown() {
 function decomposition_invitation_is_shown() {
   expect(
     screen.getByText(
-      'No criteria yet. Decompose the ask into independent, eval-backed criteria.',
+      'No criteria yet. Ask the workshop chat to draft independent, eval-backed criteria from the ask.',
     ),
   ).toBeInTheDocument()
 }

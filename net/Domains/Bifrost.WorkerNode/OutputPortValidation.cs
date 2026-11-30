@@ -72,7 +72,8 @@ public static class OutputPortValidation
     /// <summary>
     /// Maps a script/harness return value onto declared output ports.
     /// Explicit <c>outputs</c> object: fill by port name then id; missing port fails.
-    /// Bare return (no outputs key): the whole value lands on every port.
+    /// Top-level object that fills every port by name (or id): same as explicit outputs.
+    /// Bare return (neither form): the whole value lands on every port.
     /// </summary>
     public static bool TryMapAndValidate(
         JsonNode? returned,
@@ -98,6 +99,14 @@ public static class OutputPortValidation
         )
         {
             named = outputsObject;
+        }
+        else if (
+            returned is JsonObject topLevel
+            && FillsAllPortsByNameOrId(topLevel, ports)
+        )
+        {
+            // `{ out: value }` is the natural authoring shape once port names are public.
+            named = topLevel;
         }
 
         if (named is not null)
@@ -162,6 +171,22 @@ public static class OutputPortValidation
 
         workItemOutputs["bare"] = returned.DeepClone()!;
         return true;
+    }
+
+    static bool FillsAllPortsByNameOrId(JsonObject returned, IReadOnlyList<OutputPortSpec> ports)
+    {
+        foreach (var port in ports)
+        {
+            if (
+                !returned.ContainsKey(port.Name)
+                && !returned.ContainsKey(port.Id.ToString("D"))
+            )
+            {
+                return false;
+            }
+        }
+
+        return ports.Count > 0;
     }
 
     public static bool Satisfies(JsonNode? instance, JsonNode schema, out string? detail)

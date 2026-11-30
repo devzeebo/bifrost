@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
+import { useDialogFocusTrap } from '../molecules/dialogFocus'
 
 type WorkflowSaveConflictDialogProps = {
   readonly message: string
@@ -16,49 +17,7 @@ export const WorkflowSaveConflictDialog = ({
   onCancel,
 }: WorkflowSaveConflictDialogProps) => {
   const dialogRef = useRef<HTMLDivElement>(null)
-  const previouslyFocused = useRef<HTMLElement | null>(null)
-
-  useEffect(() => {
-    previouslyFocused.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const root = dialogRef.current
-    const focusables = root ? focusableElements(root) : []
-    focusables[0]?.focus()
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        if (!busy) {
-          onCancel()
-        }
-        return
-      }
-      if (event.key !== 'Tab' || !root) {
-        return
-      }
-      const items = focusableElements(root)
-      const first = items[0]
-      const last = items[items.length - 1]
-      if (!first || !last) {
-        return
-      }
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-        return
-      }
-      if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
-    }
-
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown)
-      previouslyFocused.current?.focus()
-    }
-  }, [busy, onCancel])
+  useDialogFocusTrap(dialogRef, { busy, onCancel })
 
   return (
     <div
@@ -105,6 +64,3 @@ export const WorkflowSaveConflictDialog = ({
     </div>
   )
 }
-
-const focusableElements = (root: HTMLElement): HTMLElement[] =>
-  [...root.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]

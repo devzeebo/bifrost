@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
 import { routeTree } from '../routeTree.gen'
@@ -51,12 +51,36 @@ describe('work item detail route', () => {
       the_item_shows_pending,
     },
   })
+
+  test('workflow root shows graph and loads child runs on node select', {
+    given: {
+      an_attached_workflow_root_with_node_execution,
+    },
+    when: {
+      the_detail_page_opens,
+      the_child_node_is_selected,
+    },
+    then: {
+      the_workflow_graph_is_visible,
+      the_child_run_is_visible,
+    },
+  })
 })
+
+const childWorkItemId = '33333333-3333-3333-3333-333333333333'
+const childNodeId = '44444444-4444-4444-4444-444444444444'
+const childRunId = '55555555-5555-5555-5555-555555555555'
+const workflowId = '66666666-6666-6666-6666-666666666666'
 
 type Context = {
   item: TrackedWorkItem
   runs: readonly WorkItemRun[]
   posts: string[]
+  ledgerMetadata: Record<string, unknown>
+  childRuns: readonly WorkItemRun[]
+  listWorkItems: readonly { id: string }[]
+  childLedger: Record<string, unknown>
+  childTracked: TrackedWorkItem | null
 }
 
 function reset_page(this: Context) {
@@ -75,9 +99,15 @@ function reset_page(this: Context) {
       position: 1,
       createdAt: '2026-11-09T12:00:00Z',
       outcome: null,
+      outcomeReason: null,
     },
   ]
   this.posts = []
+  this.ledgerMetadata = {}
+  this.childRuns = []
+  this.listWorkItems = []
+  this.childLedger = {}
+  this.childTracked = null
 }
 
 function a_claimed_work_item_with_a_run(this: Context) {
@@ -93,6 +123,69 @@ function a_claimed_work_item_with_a_run(this: Context) {
       position: 1,
       createdAt: '2026-11-09T12:00:00Z',
       outcome: null,
+      outcomeReason: null,
+    },
+  ]
+}
+
+function an_attached_workflow_root_with_node_execution(this: Context) {
+  this.item = {
+    id: workItemId,
+    status: 'executing',
+    holderId: null,
+  }
+  this.runs = []
+  this.ledgerMetadata = {
+    workflowId,
+    workflowSnapshot: {
+      id: workflowId,
+      name: 'demo',
+      version: 1,
+      nodes: [
+        {
+          id: 'input',
+          name: 'Work item',
+          position: { x: 40, y: 40 },
+          inputs: [],
+          outputs: [{ id: 'out', name: 'work item', schema: true }],
+          definition: { style: 'work-item-input', spec: { inputSchema: true } },
+        },
+        {
+          id: childNodeId,
+          name: 'script-node',
+          position: { x: 280, y: 40 },
+          inputs: [{ id: 'in', name: 'in', schema: true }],
+          outputs: [{ id: 'nout', name: 'out', schema: true }],
+          definition: { style: 'script', spec: {} },
+        },
+      ],
+      connections: [{ id: 'c1', outputPortId: 'out', inputPortId: 'in' }],
+    },
+  }
+  this.listWorkItems = [{ id: childWorkItemId }]
+  this.childLedger = {
+    id: childWorkItemId,
+    status: 'succeeded',
+    metadata: {
+      workflowId,
+      rootWorkItemId: workItemId,
+      nodeId: childNodeId,
+      nodeName: 'script-node',
+    },
+  }
+  this.childTracked = {
+    id: childWorkItemId,
+    status: 'succeeded',
+    holderId: null,
+  }
+  this.childRuns = [
+    {
+      id: childRunId,
+      workItemId: childWorkItemId,
+      position: 1,
+      createdAt: '2026-11-09T12:30:00Z',
+      outcome: 'succeeded',
+      outcomeReason: null,
     },
   ]
 }
@@ -108,17 +201,44 @@ async function the_detail_page_opens(this: Context) {
       if (url.includes('/get-tracked-work-item/')) {
         return jsonResponse(context.item)
       }
+      if (url.includes(`/get-work-item/${childWorkItemId}`)) {
+        return jsonResponse({
+          ...context.childLedger,
+          data: {},
+          relationships: [],
+          isDeleted: false,
+        })
+      }
       if (url.includes('/get-work-item/')) {
         return jsonResponse({
           id: context.item.id,
           status: context.item.status,
           data: {},
-          metadata: {},
+          metadata: context.ledgerMetadata,
           relationships: [],
           isDeleted: false,
         })
       }
+      if (url.includes(`/get-tracked-work-item/${childWorkItemId}`)) {
+        return jsonResponse(context.childTracked)
+      }
+      if (url.includes('/list-work-items')) {
+        return jsonResponse({ items: context.listWorkItems })
+      }
+      if (url.includes('/get-workflow/')) {
+        return jsonResponse({
+          id: workflowId,
+          name: 'demo',
+          version: 1,
+          nodes: [],
+          connections: [],
+        })
+      }
       if (url.includes('/list-runs-for-work-item')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { workItemId?: string }
+        if (body.workItemId === childWorkItemId) {
+          return jsonResponse({ items: context.childRuns })
+        }
         return jsonResponse({ items: context.runs })
       }
       if (url.includes('/cancel-tracked-work-item') && method === 'POST') {
@@ -147,10 +267,14 @@ async function the_detail_page_opens(this: Context) {
 
 async function cancel_is_confirmed() {
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel work item' }))
 }
 
 async function release_is_confirmed() {
   fireEvent.click(await screen.findByRole('button', { name: 'Release' }))
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Release' }))
 }
 
 async function the_item_and_run_are_visible() {
@@ -188,6 +312,24 @@ async function the_item_shows_pending() {
     expect(screen.getAllByText('pending').length).toBeGreaterThan(0)
   })
   expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument()
+}
+
+async function the_child_node_is_selected() {
+  await screen.findByText('Workflow execution')
+  const node = document.querySelector(`[data-workflow-node="${childNodeId}"]`)
+  expect(node).not.toBeNull()
+  fireEvent.pointerDown(node!)
+}
+
+async function the_workflow_graph_is_visible() {
+  expect(await screen.findByText('Workflow execution')).toBeInTheDocument()
+  expect(screen.getAllByText('script-node').length).toBeGreaterThan(0)
+}
+
+async function the_child_run_is_visible() {
+  await vi.waitFor(() => {
+    expect(screen.getByText(childRunId.slice(0, 8))).toBeInTheDocument()
+  })
 }
 
 const jsonResponse = (body: unknown): Response =>

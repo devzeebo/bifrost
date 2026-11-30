@@ -96,8 +96,20 @@ public static class WorkflowGraphValidation
             }
             else
             {
-                normalizedInputs = NormalizePorts(node, node.Inputs, inputPorts, portIds);
-                normalizedOutputs = NormalizePorts(node, node.Outputs, outputPorts, portIds);
+                normalizedInputs = NormalizePorts(
+                    node,
+                    node.Inputs,
+                    inputPorts,
+                    portIds,
+                    role: "input"
+                );
+                normalizedOutputs = NormalizePorts(
+                    node,
+                    node.Outputs,
+                    outputPorts,
+                    portIds,
+                    role: "output"
+                );
             }
 
             normalizedNodes.Add(
@@ -203,7 +215,7 @@ public static class WorkflowGraphValidation
 
         if (style.Value == DefinitionStyle.Harness)
         {
-            return NormalizeHarnessOrScriptSkills(node, spec?.DeepClone());
+            return NormalizeHarnessSkills(node, spec?.DeepClone());
         }
 
         if (style.Value != DefinitionStyle.Script)
@@ -259,10 +271,12 @@ public static class WorkflowGraphValidation
         var normalized = scriptSpec.DeepClone()!.AsObject();
         normalized["image"] = BifrostNodeImage;
         normalized["body"] = body;
-        return NormalizeHarnessOrScriptSkills(node, normalized);
+        // Only harness nodes use skills; drop any carried over from older drafts.
+        normalized.Remove("skills");
+        return normalized;
     }
 
-    static JsonNode? NormalizeHarnessOrScriptSkills(WorkflowNode node, JsonNode? spec)
+    static JsonNode? NormalizeHarnessSkills(WorkflowNode node, JsonNode? spec)
     {
         if (spec is null)
         {
@@ -384,16 +398,26 @@ public static class WorkflowGraphValidation
         WorkflowNode node,
         IReadOnlyList<WorkflowPort> ports,
         Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> byRole,
-        HashSet<Guid> portIds
+        HashSet<Guid> portIds,
+        string role
     )
     {
         var normalized = new List<WorkflowPort>(ports.Count);
+        var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var port in ports)
         {
             if (string.IsNullOrWhiteSpace(port.Name))
             {
                 throw new CommandValidationException(
                     $"Node '{Describe(node)}' has a port with an empty name."
+                );
+            }
+
+            var name = port.Name.Trim();
+            if (!names.Add(name))
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' has duplicate {role} port name '{name}'."
                 );
             }
 
@@ -406,7 +430,7 @@ public static class WorkflowGraphValidation
 
             PortSchemaCompatibility.EnsureParseable(port.Schema, node, port);
 
-            var cloned = port with { Schema = port.Schema.DeepClone() };
+            var cloned = port with { Name = name, Schema = port.Schema.DeepClone() };
             byRole[cloned.Id] = (node, cloned);
             normalized.Add(cloned);
         }

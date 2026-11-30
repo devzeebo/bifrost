@@ -26,6 +26,7 @@ public static class GetRunHandler
             Position = run.Position,
             CreatedAt = run.CreatedAt,
             Outcome = run.Outcome,
+            OutcomeReason = run.OutcomeReason,
             Data = run.Data,
             Metadata = run.Metadata,
         };

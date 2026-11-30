@@ -40,7 +40,6 @@ function reset_page(this: Context) {
   cleanup()
   vi.clearAllMocks()
   this.onRestored = vi.fn(async () => undefined)
-  window.confirm = vi.fn(() => true)
 }
 
 function two_capability_versions() {

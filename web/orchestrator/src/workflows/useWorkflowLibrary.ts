@@ -52,10 +52,6 @@ export const useWorkflowLibrary = (): LibraryState => {
   return {
     ...state,
     deleteWorkflow: async (id: string) => {
-      const confirmed = window.confirm('Delete this workflow?')
-      if (!confirmed) {
-        return
-      }
       try {
         await deleteWorkflowRequest(id)
         setState((current) => {
