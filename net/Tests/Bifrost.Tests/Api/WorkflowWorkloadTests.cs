@@ -276,15 +276,7 @@ public class WorkflowWorkloadTests
         var client = _factory.CreateClient();
         var workflowId = Guid.NewGuid();
         var input = WorkItemInputDefaults.CreateNode(
-            inputSchema: new JsonObject
-            {
-                ["type"] = "object",
-                ["required"] = new JsonArray("title"),
-                ["properties"] = new JsonObject
-                {
-                    ["title"] = new JsonObject { ["type"] = "string" },
-                },
-            }
+            inputSchema: "{ title: string }"
         );
         var node = new WorkflowNode
         {
@@ -297,7 +289,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Outputs =
@@ -306,7 +298,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Definition = new NodeDefinition
@@ -528,7 +520,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Outputs =
@@ -537,7 +529,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Definition = new NodeDefinition
@@ -667,13 +659,13 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "a",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
                 new WorkflowPort
                 {
                     Id = Guid.NewGuid(),
                     Name = "b",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Outputs =
@@ -682,7 +674,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Definition = new NodeDefinition
@@ -1016,7 +1008,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Outputs =
@@ -1025,7 +1017,7 @@ public class WorkflowWorkloadTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = new JsonObject { ["type"] = "object" },
+                    Schema = "object",
                 },
             ],
             Definition = new NodeDefinition

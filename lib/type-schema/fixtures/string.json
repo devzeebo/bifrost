@@ -1,0 +1,4 @@
+{
+  "typescript": "string",
+  "jsonSchema": { "type": "string" }
+}

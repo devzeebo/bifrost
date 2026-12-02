@@ -13,6 +13,7 @@
   <Folder Name="/Infrastructure/">
     <Project Path="../net/Infrastructure/Bifrost.Ai/Bifrost.Ai.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.Configuration/Bifrost.Configuration.csproj" />
+    <Project Path="../net/Infrastructure/Bifrost.TypeSchema/Bifrost.TypeSchema.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.MessageBus.Abstractions/Bifrost.MessageBus.Abstractions.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.MessageBus.Wolverine/Bifrost.MessageBus.Wolverine.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.MessageBus.RabbitMq/Bifrost.MessageBus.RabbitMq.csproj" />

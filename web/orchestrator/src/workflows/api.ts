@@ -1,3 +1,5 @@
+import { coerceToTypeScript } from '@bifrost-ai/type-schema'
+
 import type {
   WorkflowConnection,
   WorkflowDetail,
@@ -226,10 +228,16 @@ const parsePorts = (value: unknown): readonly WorkflowPort[] => {
     if (!('schema' in port)) {
       throw new WorkflowApiError('Workflow port was invalid')
     }
+    let schema: string
+    try {
+      schema = coerceToTypeScript(port['schema'])
+    } catch {
+      throw new WorkflowApiError('Workflow port schema was invalid')
+    }
     return {
       id: port['id'],
       name: port['name'],
-      schema: port['schema'],
+      schema,
     }
   })
 }

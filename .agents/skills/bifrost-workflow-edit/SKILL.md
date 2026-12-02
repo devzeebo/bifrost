@@ -49,27 +49,30 @@ WorkflowNode:
   "id": "<guid>",
   "name": "Summarize",
   "position": { "x": 400, "y": 200 },
-  "inputs":  [ { "id": "<guid>", "name": "in",  "schema": <JSON Schema> } ],
-  "outputs": [ { "id": "<guid>", "name": "out", "schema": <JSON Schema> } ],
+  "inputs":  [ { "id": "<guid>", "name": "in",  "schema": "<TypeScript type>" } ],
+  "outputs": [ { "id": "<guid>", "name": "out", "schema": "<TypeScript type>" } ],
   "definition": { "style": "script", "spec": { ... } }   // or null
 }
 ```
 - `definition.style` is one of: `"harness"`, `"script"`, `"work-item-input"`.
-- `schema` on every Port is a JSON Schema. Values crossing a Connection are
-  validated against it.
+- `schema` on every Port is a **TypeScript type expression string** (source of
+  truth). Stored **minified** (e.g. `"{title:string;count?:number}"`,
+  `"string|null"`); authors may send spaced/pretty forms — the server minifies
+  on save. The canvas pretty-prints for editing. The server derives JSON Schema
+  operationally for linking and value checks; author and log the TypeScript form.
 - WorkflowConnection: `{ "id": "<guid>", "outputPortId": "<guid>", "inputPortId": "<guid>" }`.
 Exactly one `work-item-input` node per workflow. It is the graph's source:
 named "Work item", one output Port named `work item` whose schema is fixed
-(`{"type":"object"}` — you cannot change it), no input Ports. Its
-`definition.spec` is a JSON Schema that the attached Work Item's data must
-satisfy; the default `spec` is `true` (anything allowed).
+(`"object"` — you cannot change it), no input Ports. Its
+`definition.spec.inputSchema` is a TypeScript type that the attached Work Item's
+data must satisfy; the default is `"unknown"` (anything allowed).
 ## Rules save enforces (fail here and your save 400s)
 - `name` is required.
 - Node ids and port ids must be unique across the workflow.
 - Cycles are refused at save.
 - Many outputs into one input Port is refused. One output feeding many inputs
   is the ordinary branch.
-- Connections must join an output Port to an input Port of compatible schema.
+- Connections must join an output Port to an input Port of compatible type.
 - The `work-item-input` node's output schema is fixed; changing it is refused.
 - A script node with an empty `spec.body` saves but **fails at run time** —
   always give script bodies real code.
@@ -104,7 +107,7 @@ system protecting both writers. Merge by re-reading, never by overwriting.
 {
   "workItemId": "<your guid>",
   "workflowId": "<workflow guid>",
-  "data": { ... },            // must satisfy the work-item-input node's spec schema
+  "data": { ... },            // must satisfy the work-item-input node's inputSchema type
   "status": "pending",
   "actor": "cursor",
   "reason": "why this run exists"
@@ -112,7 +115,7 @@ system protecting both writers. Merge by re-reading, never by overwriting.
 ```
 3. `POST /start-attached-workflow` on 8083:
    `{ "workItemId": "<same guid>", "actor": "cursor", "reason": "..." }`
-If `data` does not satisfy the workflow's input schema, creation still
+If `data` does not satisfy the workflow's input type, creation still
 succeeds and the **run fails at start** with the mismatch named. To stop a
 run: `POST /cancel-attached-workflow-root` on 8083 with
 `{ "rootWorkItemId": "...", "actor": "cursor", "reason": "..." }`.
@@ -156,7 +159,7 @@ export async function handler(runSpec) {
 - Port mapping, applied by the Worker Node after the run: keys of `outputs`
   may be Port names or Port GUIDs. With exactly one output Port, a bare
   return value (not wrapped in `outputs`) also maps. Each declared output
-  Port's schema must be satisfied by what `outputs` carries for it; extra
+  Port's TypeScript type must be satisfied by what `outputs` carries for it; extra
   keys fail nothing; a missing value for a non-nullable Port fails the node.
   With **no** declared output Ports the return is ignored entirely.
 - On success the mapped outputs land in the node Work Item's `data.outputs`.
@@ -182,11 +185,11 @@ title, then the output is readable from the run.
   "nodes": [
     { "id": "SRC", "name": "Work item", "position": {"x": 40, "y": 40},
       "inputs": [],
-      "outputs": [ {"id": "SRC_OUT", "name": "work item", "schema": {"type": "object"}} ],
-      "definition": {"style": "work-item-input", "spec": true} },
+      "outputs": [ {"id": "SRC_OUT", "name": "work item", "schema": "object"} ],
+      "definition": {"style": "work-item-input", "spec": {"inputSchema": "unknown"}} },
     { "id": "N1", "name": "Title", "position": {"x": 320, "y": 40},
-      "inputs":  [ {"id": "N1_IN",  "name": "doc",  "schema": {"type": "object"}} ],
-      "outputs": [ {"id": "N1_OUT", "name": "title", "schema": {"type": "string"}} ],
+      "inputs":  [ {"id": "N1_IN",  "name": "doc",  "schema": "object"} ],
+      "outputs": [ {"id": "N1_OUT", "name": "title", "schema": "string"} ],
       "definition": {"style": "script", "spec": {"image": "bifrost/node", "body": "export async function handler(runSpec) { const doc = runSpec.data.inputs.doc; return { outputs: { title: doc?.title ?? '' } }; }"}} }
   ],
   "connections": [ {"id": "C1", "outputPortId": "SRC_OUT", "inputPortId": "N1_IN"} ]
@@ -194,7 +197,7 @@ title, then the output is readable from the run.
 ```
 (Use real GUIDs — `"W"` here only for brevity.)
 3. Start: mint root id `R`, then `POST /create-attached-work-item` with
-   `data: {"title": "..."}` (any object — default input schema allows all),
+   `data: {"title": "..."}` (any object — default input type `unknown` allows all),
    then `POST /start-attached-workflow` with `workItemId: R`.
 4. Poll `QUERY /list-work-items` (8080) with `{"metadata":{"rootWorkItemId": R}}`,
    read each item's tracked record (8081) until terminal, then

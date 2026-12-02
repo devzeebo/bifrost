@@ -1,0 +1,9 @@
+{
+  "typescript": "string|null",
+  "jsonSchema": {
+    "type": [
+      "string",
+      "null"
+    ]
+  }
+}

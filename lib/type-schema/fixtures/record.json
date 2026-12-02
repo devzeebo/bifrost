@@ -1,0 +1,9 @@
+{
+  "typescript": "Record<string,number>",
+  "jsonSchema": {
+    "type": "object",
+    "additionalProperties": {
+      "type": "number"
+    }
+  }
+}

@@ -3,12 +3,7 @@ import test from "vitest-gwt";
 
 import { defineTool } from "./tool.ts";
 
-const emptyParameters = {
-  type: "object",
-  properties: {},
-  required: [],
-  additionalProperties: false,
-} as const;
+const emptyParameters = "{}";
 
 describe("defineTool", () => {
   test("returns a tool when the definition is valid", {
@@ -99,15 +94,10 @@ function a_definition_with_open_properties(this: Context) {
   this.definition = {
     name: "echo",
     description: "Echoes text",
-    parameters: {
-      type: "object",
-      properties: {},
-      required: [],
-      additionalProperties: true,
-    },
+    parameters: "string",
     execute: () => "ok",
   };
-  this.errorMessage = "Tool parameters must be a strict object schema";
+  this.errorMessage = "Tool parameters must be a strict object TypeScript type";
 }
 
 function defining_the_tool(this: Context) {
@@ -116,7 +106,35 @@ function defining_the_tool(this: Context) {
 
 function the_tool_keeps_its_name(this: Context) {
   expect(this.tool.name).toBe("echo");
-  expect(this.tool.parameters.additionalProperties).toBe(false);
+  expect(this.tool.parameters).toBe("{}");
+  expect(this.tool.jsonSchema.additionalProperties).toBe(false);
+}
+
+describe("defineTool minify", () => {
+  test("minifies parameter type strings", {
+    given: {
+      a_spaced_object_parameters_definition,
+    },
+    when: {
+      defining_the_tool,
+    },
+    then: {
+      parameters_are_minified,
+    },
+  });
+});
+
+function a_spaced_object_parameters_definition(this: Context) {
+  this.definition = {
+    name: "echo",
+    description: "Echoes text",
+    parameters: "{ text: string }",
+    execute: () => "ok",
+  };
+}
+
+function parameters_are_minified(this: Context) {
+  expect(this.tool.parameters).toBe("{text:string}");
 }
 
 function expect_error(this: Context, error: Error) {

@@ -259,7 +259,8 @@ function next_port_name_is_in3(this: Context) {
 
 function removing_the_work_item_input(this: Context) {
   const entry = this.drawing.nodes[0]
-  this.drawing = removeNode(this.drawing, entry.id)
+  expect(entry).toBeDefined()
+  this.drawing = removeNode(this.drawing, entry!.id)
 }
 
 function drawing_has_only_the_work_item_input(this: Context) {
@@ -274,7 +275,7 @@ function a_drawing_with_one_node(this: Context) {
     name: 'A',
     position: { x: 0, y: 0 },
     inputs: [],
-    outputs: [{ id: 'out-1', name: 'out', schema: true }],
+    outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
     definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
   }
   this.drawing = {
@@ -289,14 +290,14 @@ function a_drawing_with_linked_nodes(this: Context) {
     name: 'A',
     position: { x: 0, y: 0 },
     inputs: [],
-    outputs: [{ id: 'out-1', name: 'out', schema: true }],
+    outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
     definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
   }
   this.consumer = {
     id: '33333333-3333-3333-3333-333333333333',
     name: 'B',
     position: { x: 200, y: 0 },
-    inputs: [{ id: 'in-1', name: 'in', schema: true }],
+    inputs: [{ id: 'in-1', name: 'in', schema: 'unknown' }],
     outputs: [],
     definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
   }
@@ -340,7 +341,7 @@ function a_drawing_with_two_producers_and_one_linked_input(this: Context) {
     name: 'C',
     position: { x: 0, y: 120 },
     inputs: [],
-    outputs: [{ id: 'out-2', name: 'out', schema: true }],
+    outputs: [{ id: 'out-2', name: 'out', schema: 'unknown' }],
     definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
   }
   this.drawing = {
@@ -362,8 +363,8 @@ function a_drawing_with_one_self_connectable_node(this: Context) {
     id: '22222222-2222-2222-2222-222222222222',
     name: 'A',
     position: { x: 0, y: 0 },
-    inputs: [{ id: 'in-1', name: 'in', schema: true }],
-    outputs: [{ id: 'out-1', name: 'out', schema: true }],
+    inputs: [{ id: 'in-1', name: 'in', schema: 'unknown' }],
+    outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
     definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
   }
   this.drawing = {

@@ -47,7 +47,7 @@ const toFunctionTool = (tool: Tool<never>): FunctionTool => ({
   name: tool.name,
   description: tool.description,
   strict: true,
-  parameters: toParameters(tool.parameters),
+  parameters: toParameters(tool.jsonSchema),
 });
 
 const toParameters = (schema: JsonObjectSchema): FunctionTool["parameters"] => ({

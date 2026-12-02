@@ -25,7 +25,7 @@ public class WorkflowGraphNavigationTests
                 {
                     Id = portId,
                     Name = "result",
-                    Schema = new JsonObject { ["type"] = new JsonArray { "number", "null" } },
+                    Schema = "number | null",
                 },
             ],
         };
@@ -55,7 +55,7 @@ public class WorkflowGraphNavigationTests
                 {
                     Id = portId,
                     Name = "result",
-                    Schema = new JsonObject { ["type"] = "number" },
+                    Schema = "number",
                 },
             ],
         };
@@ -84,7 +84,7 @@ public class WorkflowGraphNavigationTests
                 {
                     Id = portId,
                     Name = "out",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
         };

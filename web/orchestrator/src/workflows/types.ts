@@ -6,7 +6,8 @@ export type NodePosition = {
 export type WorkflowPort = {
   readonly id: string
   readonly name: string
-  readonly schema: unknown
+  /** TypeScript type expression (source of truth). */
+  readonly schema: string
 }
 
 export type NodeDefinition = {

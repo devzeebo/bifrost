@@ -20,6 +20,11 @@ import {
   WORK_ITEM_OUTPUT_SCHEMA,
   type SkillRef,
 } from '../../workflows/drawing'
+import {
+  coerceToTypeScript,
+  normalizeTypeScript,
+  prettyTypeScript,
+} from '@bifrost-ai/type-schema'
 import type { WorkflowNode, WorkflowPort } from '../../workflows/types'
 
 type WorkflowNodePanelProps = {
@@ -39,7 +44,7 @@ export const WorkflowNodePanel = ({
   onRemovePort,
   onDelete,
 }: WorkflowNodePanelProps) => {
-  const [inputSchemaText, setInputSchemaText] = useState('true')
+  const [inputSchemaText, setInputSchemaText] = useState('unknown')
   const [inputSchemaError, setInputSchemaError] = useState<string | null>(null)
   const [schemaDrafts, setSchemaDrafts] = useState<Readonly<Record<string, string>>>({})
   const [skillDrafts, setSkillDrafts] = useState<readonly SkillRef[]>([])
@@ -108,8 +113,9 @@ export const WorkflowNodePanel = ({
 
   const applyInputSchema = () => {
     try {
-      const inputSchema = JSON.parse(inputSchemaText) as unknown
+      const inputSchema = normalizeTypeScript(inputSchemaText)
       setInputSchemaError(null)
+      setInputSchemaText(prettyTypeScript(inputSchema))
       onChange({
         ...node,
         definition: {
@@ -117,11 +123,13 @@ export const WorkflowNodePanel = ({
           spec: { inputSchema },
         },
         outputs: node.outputs.map((port, index) =>
-          index === 0 ? { ...port, schema: { ...WORK_ITEM_OUTPUT_SCHEMA } } : port,
+          index === 0 ? { ...port, schema: WORK_ITEM_OUTPUT_SCHEMA } : port,
         ),
       })
-    } catch {
-      setInputSchemaError('Input schema must be valid JSON.')
+    } catch (caught) {
+      setInputSchemaError(
+        caught instanceof Error ? caught.message : 'Input schema must be a valid TypeScript type.',
+      )
     }
   }
 
@@ -178,21 +186,22 @@ export const WorkflowNodePanel = ({
       {workItemInput ? (
         <>
           <label className="flex flex-col gap-2">
-            <span className="text-xs tracking-[0.16em] text-muted uppercase">Input schema</span>
+            <span className="text-xs tracking-[0.16em] text-muted uppercase">Input type</span>
             <textarea
               value={inputSchemaText}
               disabled={disabled}
               onChange={(event) => setInputSchemaText(event.target.value)}
               onBlur={applyInputSchema}
               rows={8}
+              spellCheck={false}
               className="border border-line bg-ink px-3 py-2 font-mono text-xs text-fg outline-none focus:border-signal-dim disabled:opacity-50"
             />
             {inputSchemaError ? <p className="text-sm text-signal">{inputSchemaError}</p> : null}
           </label>
           <div className="flex flex-col gap-2">
-            <p className="text-xs tracking-[0.16em] text-muted uppercase">Output schema</p>
+            <p className="text-xs tracking-[0.16em] text-muted uppercase">Output type</p>
             <pre className="border border-line bg-ink px-3 py-2 font-mono text-xs text-muted">
-              {schemaText(WORK_ITEM_OUTPUT_SCHEMA)}
+              {WORK_ITEM_OUTPUT_SCHEMA}
             </pre>
           </div>
         </>
@@ -760,16 +769,19 @@ const PortList = ({
           <textarea
             value={value}
             disabled={disabled}
+            spellCheck={false}
             onChange={(event) => {
               const text = event.target.value
               onSchemaDraftChange(port.id, text)
               try {
-                onChange(port.id, { schema: JSON.parse(text) as unknown })
+                const minified = normalizeTypeScript(text)
+                onChange(port.id, { schema: minified })
+                onSchemaDraftChange(port.id, prettyTypeScript(minified))
               } catch {
-                // Keep the draft until JSON parses.
+                // Keep the draft until the TypeScript type parses.
               }
             }}
-            rows={3}
+            rows={5}
             className="border border-line bg-ink px-2 py-1 font-mono text-xs text-fg outline-none focus:border-signal-dim disabled:opacity-50"
           />
         </div>
@@ -778,22 +790,26 @@ const PortList = ({
   </div>
 )
 
-const readInputSchema = (node: WorkflowNode | null): unknown => {
+const readInputSchema = (node: WorkflowNode | null): string => {
   if (!node || !isWorkItemInputNode(node)) {
-    return true
+    return 'unknown'
   }
   const spec = node.definition?.spec
   if (spec && typeof spec === 'object' && !Array.isArray(spec) && 'inputSchema' in spec) {
-    return (spec as { inputSchema: unknown }).inputSchema
+    try {
+      return coerceToTypeScript((spec as { inputSchema: unknown }).inputSchema)
+    } catch {
+      return 'unknown'
+    }
   }
-  return true
+  return 'unknown'
 }
 
-const schemaText = (schema: unknown): string => {
+const schemaText = (schema: string): string => {
   try {
-    return JSON.stringify(schema, null, 2)
+    return prettyTypeScript(coerceToTypeScript(schema))
   } catch {
-    return 'true'
+    return schema
   }
 }
 

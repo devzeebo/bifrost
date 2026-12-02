@@ -12,12 +12,7 @@ import type { SessionMetrics } from "./transcript.ts";
 import type { ModelClient, ModelRequest, ModelResponse } from "./modelClient.ts";
 import type { LineUsage } from "./usage.ts";
 
-const emptyParameters = {
-  type: "object",
-  properties: {},
-  required: [],
-  additionalProperties: false,
-} as const;
+const emptyParameters = "{}";
 
 const message = (text: string): ModelResponse => ({
   status: "completed",
@@ -68,14 +63,7 @@ const echoTool = (
   defineTool({
     name: "echo",
     description: "Echoes text",
-    parameters: {
-      type: "object",
-      properties: {
-        text: { type: "string" },
-      },
-      required: ["text"],
-      additionalProperties: false,
-    },
+    parameters: "{ text: string }",
     execute,
   });
 

@@ -34,6 +34,7 @@ const watchTool = (tool: Tool): Tool => ({
   name: tool.name,
   description: tool.description,
   parameters: tool.parameters,
+  jsonSchema: tool.jsonSchema,
   execute: async (args) => {
     process.stderr.write(`${tool.name}\n`);
     return tool.execute(args);

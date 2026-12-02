@@ -49,21 +49,9 @@ const randomNumberValue = (args: RandomNumberArgs): string => {
   return String(value);
 };
 
-export const randomNumber = defineTool({
+export const randomNumber = defineTool<RandomNumberArgs>({
   name: "random_number",
   description: "Returns a random number between min and max",
-  parameters: {
-    type: "object",
-    properties: {
-      min: { type: "number", description: "Lower bound" },
-      max: { type: "number", description: "Upper bound" },
-      type: {
-        type: "string",
-        description: "'integer' or 'float'. Defaults to integer",
-      },
-    },
-    required: ["min", "max"],
-    additionalProperties: false,
-  },
+  parameters: "{ min: number; max: number; type?: string }",
   execute: randomNumberValue,
 });

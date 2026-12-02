@@ -1,10 +1,11 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bifrost.TypeSchema;
 using Json.Schema;
 
 namespace Bifrost.WorkerNode;
 
-public sealed record OutputPortSpec(Guid Id, string Name, JsonNode Schema);
+public sealed record OutputPortSpec(Guid Id, string Name, string Schema);
 
 public static class OutputPortValidation
 {
@@ -58,10 +59,22 @@ public static class OutputPortValidation
                     ? nameNode.GetValue<string>()
                     : id.ToString("D");
 
-            var schema =
-                port.TryGetPropertyValue("schema", out var schemaNode) && schemaNode is not null
-                    ? schemaNode.DeepClone()!
-                    : JsonValue.Create(true)!;
+            string schema;
+            if (port.TryGetPropertyValue("schema", out var schemaNode) && schemaNode is not null)
+            {
+                try
+                {
+                    schema = TypeScriptTypeSchema.CoerceToTypeScript(schemaNode);
+                }
+                catch (Exception)
+                {
+                    schema = "unknown";
+                }
+            }
+            else
+            {
+                schema = "unknown";
+            }
 
             ports.Add(new OutputPortSpec(id, name, schema));
         }
@@ -100,10 +113,7 @@ public static class OutputPortValidation
         {
             named = outputsObject;
         }
-        else if (
-            returned is JsonObject topLevel
-            && FillsAllPortsByNameOrId(topLevel, ports)
-        )
+        else if (returned is JsonObject topLevel && FillsAllPortsByNameOrId(topLevel, ports))
         {
             // `{ out: value }` is the natural authoring shape once port names are public.
             named = topLevel;
@@ -132,7 +142,7 @@ public static class OutputPortValidation
                 if (!Satisfies(value, port.Schema, out var detail))
                 {
                     failureReason =
-                        $"output port '{port.Name}' does not satisfy its schema"
+                        $"output port '{port.Name}' does not satisfy type '{port.Schema}'"
                         + (detail is null ? "" : $": {detail}");
                     return false;
                 }
@@ -150,7 +160,7 @@ public static class OutputPortValidation
             if (!Satisfies(returned, port.Schema, out var detail))
             {
                 failureReason =
-                    $"output port '{port.Name}' does not satisfy its schema"
+                    $"output port '{port.Name}' does not satisfy type '{port.Schema}'"
                     + (detail is null ? "" : $": {detail}");
                 return false;
             }
@@ -177,10 +187,7 @@ public static class OutputPortValidation
     {
         foreach (var port in ports)
         {
-            if (
-                !returned.ContainsKey(port.Name)
-                && !returned.ContainsKey(port.Id.ToString("D"))
-            )
+            if (!returned.ContainsKey(port.Name) && !returned.ContainsKey(port.Id.ToString("D")))
             {
                 return false;
             }
@@ -189,11 +196,22 @@ public static class OutputPortValidation
         return ports.Count > 0;
     }
 
-    public static bool Satisfies(JsonNode? instance, JsonNode schema, out string? detail)
+    public static bool Satisfies(JsonNode? instance, string typescriptSchema, out string? detail)
     {
+        JsonNode schema;
+        try
+        {
+            schema = TypeScriptTypeSchema.ToJsonSchema(typescriptSchema);
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException)
+        {
+            detail = $"invalid type '{typescriptSchema}': {ex.Message}";
+            return false;
+        }
+
         if (schema is JsonValue value && value.TryGetValue<bool>(out var allowAll))
         {
-            detail = allowAll ? null : "schema is false";
+            detail = allowAll ? null : $"does not satisfy type '{typescriptSchema}'";
             return allowAll;
         }
 
@@ -212,7 +230,7 @@ public static class OutputPortValidation
             return true;
         }
 
-        detail = "instance does not satisfy schema";
+        detail = $"instance does not satisfy type '{typescriptSchema}'";
         return false;
     }
 

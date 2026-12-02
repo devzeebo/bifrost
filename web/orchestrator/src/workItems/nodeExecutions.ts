@@ -139,7 +139,7 @@ export type WorkflowSnapshotGraph = WorkflowSnapshotSummary & {
 type SnapshotPort = {
   readonly id: string
   readonly name: string
-  readonly schema: unknown
+  readonly schema: string
 }
 
 type SnapshotNode = {
@@ -442,7 +442,7 @@ const readPorts = (raw: unknown): readonly SnapshotPort[] => {
       ports.push({
         id: port.id,
         name: port.name,
-        schema: port.schema ?? true,
+        schema: typeof port.schema === 'string' ? port.schema : 'unknown',
       })
     }
   }

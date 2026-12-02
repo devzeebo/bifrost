@@ -204,7 +204,7 @@ public class WorkflowTests
         PropertyNameCaseInsensitive = true,
     };
 
-    static readonly object AnySchema = true;
+    static readonly object AnySchema = "unknown";
 
     public WorkflowTests(WorkflowApiFactory factory)
     {
@@ -275,9 +275,9 @@ public class WorkflowTests
         definition.Spec.ShouldNotBeNull();
         definition.Spec!["identity"]!.GetValue<string>().ShouldBe("agent");
         start.Inputs.Single().Id.ShouldBe(inputId);
-        start.Inputs.Single().Schema.GetValue<bool>().ShouldBeTrue();
+        start.Inputs.Single().Schema.ShouldBe("unknown");
         start.Outputs.Single().Id.ShouldBe(outputId);
-        start.Outputs.Single().Schema["type"]!.GetValue<string>().ShouldBe("object");
+        start.Outputs.Single().Schema.ShouldBe("object");
 
         var list = await Query<ListWorkflowsApi.Response>(client, "/list-workflows");
         list.ShouldNotBeNull();
@@ -1788,7 +1788,7 @@ public class WorkflowTests
             definition = new
             {
                 style = DefinitionStyle.WorkItemInput,
-                spec = new { inputSchema = true },
+                spec = new { inputSchema = "unknown" },
             },
         };
 
@@ -1819,7 +1819,7 @@ public class WorkflowTests
                         style == "harness"
                             ? (object)new { identity = "agent" }
                             : style == DefinitionStyle.WorkItemInput
-                                ? (object)new { inputSchema = true }
+                                ? (object)new { inputSchema = "unknown" }
                                 : new { image = "bifrost/node", body = "return 1" }
                     ),
             },

@@ -1,14 +1,15 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bifrost.TypeSchema;
 using Bifrost.Workflows.Contracts;
 using Json.Schema;
 
 namespace Bifrost.Workflows.ValueObjects;
 
 /// <summary>
-/// Port linking assignability for a focused JSON Schema dialect:
-/// boolean schemas; type; properties / required / additionalProperties;
-/// items / prefixItems; enum / const; allOf / anyOf / oneOf.
+/// Port linking assignability. Authors store TypeScript types; linking runs on the
+/// derived JSON Schema dialect: boolean schemas; type; properties / required /
+/// additionalProperties; items / prefixItems; enum / const; allOf / anyOf / oneOf.
 /// Annotation-only keywords are ignored. Other constraining keywords are unsupported for linking.
 /// </summary>
 public static class PortSchemaCompatibility
@@ -46,22 +47,27 @@ public static class PortSchemaCompatibility
         ..AnnotationKeywords,
     ];
 
-    public static void EnsureParseable(JsonNode? schema, WorkflowNode node, WorkflowPort port)
+    public static void EnsureParseable(string? typescript, WorkflowNode node, WorkflowPort port)
     {
         var nodeLabel = Label(node.Name, node.Id);
         var portLabel = Label(port.Name, port.Id);
 
-        if (schema is null)
+        if (string.IsNullOrWhiteSpace(typescript))
         {
             throw new CommandValidationException(
                 $"Node '{nodeLabel}' port '{portLabel}' is missing a schema."
             );
         }
 
-        if (schema is not JsonValue and not JsonObject)
+        JsonNode schema;
+        try
+        {
+            schema = TypeScriptTypeSchema.ToJsonSchema(typescript);
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException)
         {
             throw new CommandValidationException(
-                $"Node '{nodeLabel}' port '{portLabel}' schema must be a JSON Schema object or boolean."
+                $"Node '{nodeLabel}' port '{portLabel}' has an invalid TypeScript type '{typescript}': {ex.Message}"
             );
         }
 
@@ -79,7 +85,7 @@ public static class PortSchemaCompatibility
         catch (Exception ex)
         {
             throw new CommandValidationException(
-                $"Node '{nodeLabel}' port '{portLabel}' has an invalid JSON Schema: {ex.Message}"
+                $"Node '{nodeLabel}' port '{portLabel}' type '{typescript}' produces an invalid JSON Schema: {ex.Message}"
             );
         }
     }
@@ -105,6 +111,42 @@ public static class PortSchemaCompatibility
 
     static string Label(string? name, Guid id) =>
         string.IsNullOrWhiteSpace(name) ? id.ToString() : name.Trim();
+
+    public static bool OutputSatisfiesInput(string outputType, string inputType, out string? reason)
+    {
+        JsonNode output;
+        JsonNode input;
+        try
+        {
+            output = TypeScriptTypeSchema.ToJsonSchema(outputType);
+            input = TypeScriptTypeSchema.ToJsonSchema(inputType);
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException)
+        {
+            reason = ex.Message;
+            return false;
+        }
+
+        try
+        {
+            AssertSupported(output, "output");
+            AssertSupported(input, "input");
+            if (Satisfies(output, input))
+            {
+                reason = null;
+                return true;
+            }
+
+            reason =
+                $"output type '{outputType}' does not satisfy input type '{inputType}'";
+            return false;
+        }
+        catch (UnsupportedSchemaException ex)
+        {
+            reason = ex.Message;
+            return false;
+        }
+    }
 
     public static bool OutputSatisfiesInput(JsonNode output, JsonNode input, out string? reason)
     {

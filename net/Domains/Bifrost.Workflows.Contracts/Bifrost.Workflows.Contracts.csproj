@@ -9,5 +9,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.Abstractions\Bifrost.MessageBus.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.TypeSchema\Bifrost.TypeSchema.csproj" />
   </ItemGroup>
 </Project>

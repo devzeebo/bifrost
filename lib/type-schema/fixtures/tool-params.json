@@ -1,0 +1,22 @@
+{
+  "typescript": "{min:number;max:number;type?:string}",
+  "jsonSchema": {
+    "type": "object",
+    "properties": {
+      "min": {
+        "type": "number"
+      },
+      "max": {
+        "type": "number"
+      },
+      "type": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "min",
+      "max"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -159,7 +159,7 @@ function a_workflow_detail_response(this: Context) {
             {
               id: '33333333-3333-3333-3333-333333333333',
               name: 'out',
-              schema: true,
+              schema: 'unknown',
             },
           ],
           definition: { style: 'script', spec: { image: 'bifrost/node', body: 'x' } },
@@ -286,7 +286,7 @@ function the_detail_is_returned(this: Context) {
           {
             id: '33333333-3333-3333-3333-333333333333',
             name: 'out',
-            schema: true,
+            schema: 'unknown',
           },
         ],
         definition: { style: 'script', spec: { image: 'bifrost/node', body: 'x' } },

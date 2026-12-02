@@ -10,14 +10,7 @@ public class OutputPortValidationTests
     public void explicit_outputs_map_by_id_and_validate_schema()
     {
         var portId = Guid.NewGuid();
-        var ports = new[]
-        {
-            new OutputPortSpec(
-                portId,
-                "outVar",
-                new JsonObject { ["type"] = "number" }
-            ),
-        };
+        var ports = new[] { new OutputPortSpec(portId, "outVar", "number") };
         var returned = new JsonObject
         {
             ["outputs"] = new JsonObject { ["outVar"] = 4 },
@@ -43,8 +36,8 @@ public class OutputPortValidationTests
         var second = Guid.NewGuid();
         var ports = new[]
         {
-            new OutputPortSpec(first, "alpha", new JsonObject { ["type"] = "number" }),
-            new OutputPortSpec(second, "beta", new JsonObject { ["type"] = "number" }),
+            new OutputPortSpec(first, "alpha", "number"),
+            new OutputPortSpec(second, "beta", "number"),
         };
         var returned = new JsonObject
         {
@@ -63,10 +56,7 @@ public class OutputPortValidationTests
     public void top_level_port_name_map_is_treated_as_named_outputs()
     {
         var portId = Guid.NewGuid();
-        var ports = new[]
-        {
-            new OutputPortSpec(portId, "out", new JsonObject { ["type"] = "object" }),
-        };
+        var ports = new[] { new OutputPortSpec(portId, "out", "object") };
         var payload = new JsonObject { ["a value"] = "has a value" };
         var returned = new JsonObject { ["out"] = payload.DeepClone() };
 
@@ -89,14 +79,7 @@ public class OutputPortValidationTests
     [Fact]
     public void missing_named_output_fails()
     {
-        var ports = new[]
-        {
-            new OutputPortSpec(
-                Guid.NewGuid(),
-                "needed",
-                new JsonObject { ["type"] = "number" }
-            ),
-        };
+        var ports = new[] { new OutputPortSpec(Guid.NewGuid(), "needed", "number") };
         var returned = new JsonObject
         {
             ["outputs"] = new JsonObject { ["other"] = 1 },
@@ -114,8 +97,8 @@ public class OutputPortValidationTests
     {
         var ports = new[]
         {
-            new OutputPortSpec(Guid.NewGuid(), "a", new JsonObject { ["type"] = "object" }),
-            new OutputPortSpec(Guid.NewGuid(), "b", new JsonObject { ["type"] = "object" }),
+            new OutputPortSpec(Guid.NewGuid(), "a", "object"),
+            new OutputPortSpec(Guid.NewGuid(), "b", "object"),
         };
         var returned = new JsonObject { ["outVar"] = 4 };
 
@@ -134,16 +117,8 @@ public class OutputPortValidationTests
         var second = Guid.NewGuid();
         var ports = new[]
         {
-            new OutputPortSpec(
-                first,
-                "a",
-                new JsonObject { ["type"] = new JsonArray { "number", "null" } }
-            ),
-            new OutputPortSpec(
-                second,
-                "b",
-                new JsonObject { ["type"] = new JsonArray { "number", "null" } }
-            ),
+            new OutputPortSpec(first, "a", "number | null"),
+            new OutputPortSpec(second, "b", "number | null"),
         };
 
         OutputPortValidation
@@ -163,14 +138,7 @@ public class OutputPortValidationTests
     [Fact]
     public void schema_mismatch_fails_naming_port()
     {
-        var ports = new[]
-        {
-            new OutputPortSpec(
-                Guid.NewGuid(),
-                "outVar",
-                new JsonObject { ["type"] = "number" }
-            ),
-        };
+        var ports = new[] { new OutputPortSpec(Guid.NewGuid(), "outVar", "number") };
         var returned = new JsonObject
         {
             ["outputs"] = new JsonObject { ["outVar"] = "nope" },
@@ -181,21 +149,14 @@ public class OutputPortValidationTests
             .ShouldBeFalse();
         failure.ShouldNotBeNull();
         failure.ShouldContain("outVar");
-        failure.ShouldContain("schema");
+        failure.ShouldContain("number");
     }
 
     [Fact]
     public void nullable_port_accepts_null()
     {
         var portId = Guid.NewGuid();
-        var ports = new[]
-        {
-            new OutputPortSpec(
-                portId,
-                "maybe",
-                new JsonObject { ["type"] = new JsonArray { "number", "null" } }
-            ),
-        };
+        var ports = new[] { new OutputPortSpec(portId, "maybe", "number | null") };
         var returned = new JsonObject
         {
             ["outputs"] = new JsonObject { ["maybe"] = null },

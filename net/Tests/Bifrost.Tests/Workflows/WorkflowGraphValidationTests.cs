@@ -24,7 +24,7 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Outputs =
@@ -33,13 +33,13 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = true,
+                    Schema = "unknown",
                 },
                 new WorkflowPort
                 {
                     Id = Guid.NewGuid(),
                     Name = " out ",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Definition = new NodeDefinition
@@ -74,13 +74,13 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = true,
+                    Schema = "unknown",
                 },
                 new WorkflowPort
                 {
                     Id = Guid.NewGuid(),
                     Name = "in",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Outputs =
@@ -89,7 +89,7 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "out",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Definition = new NodeDefinition
@@ -124,7 +124,7 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "data",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Outputs =
@@ -133,7 +133,7 @@ public class WorkflowGraphValidationTests
                 {
                     Id = Guid.NewGuid(),
                     Name = "data",
-                    Schema = true,
+                    Schema = "unknown",
                 },
             ],
             Definition = new NodeDefinition

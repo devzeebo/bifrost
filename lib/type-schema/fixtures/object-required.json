@@ -1,0 +1,15 @@
+{
+  "typescript": "{title:string}",
+  "jsonSchema": {
+    "type": "object",
+    "properties": {
+      "title": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "title"
+    ],
+    "additionalProperties": false
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "typescript": "[string,number]",
+  "jsonSchema": {
+    "type": "array",
+    "prefixItems": [
+      {
+        "type": "string"
+      },
+      {
+        "type": "number"
+      }
+    ]
+  }
+}

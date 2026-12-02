@@ -1,4 +1,6 @@
 FROM node:22-bookworm AS agent
+WORKDIR /src
+COPY lib ./lib
 WORKDIR /src/agent
 COPY agent/package.json agent/package-lock.json agent/tsconfig.json agent/vite.config.ts ./
 COPY agent/packages ./packages
@@ -19,6 +21,7 @@ WORKDIR /src
 COPY net/Domains/Bifrost.Orchestrator.Contracts net/Domains/Bifrost.Orchestrator.Contracts
 COPY net/Domains/Bifrost.WorkItems.Contracts net/Domains/Bifrost.WorkItems.Contracts
 COPY net/Domains/Bifrost.Skills.Contracts net/Domains/Bifrost.Skills.Contracts
+COPY net/Infrastructure/Bifrost.TypeSchema net/Infrastructure/Bifrost.TypeSchema
 COPY net/Infrastructure/Bifrost.Rpc.Abstractions net/Infrastructure/Bifrost.Rpc.Abstractions
 COPY net/Infrastructure/Bifrost.Rpc.Generators net/Infrastructure/Bifrost.Rpc.Generators
 COPY net/Infrastructure/Bifrost.Rpc net/Infrastructure/Bifrost.Rpc

@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using Bifrost.TypeSchema;
 
 namespace Bifrost.Workflows.Contracts;
 
@@ -6,7 +8,10 @@ public sealed record WorkflowPort
 {
     public required Guid Id { get; init; }
     public required string Name { get; init; }
-    public required JsonNode Schema { get; init; }
+
+    /// <summary>TypeScript type expression (source of truth).</summary>
+    [JsonConverter(typeof(TypeScriptSchemaJsonConverter))]
+    public required string Schema { get; init; }
 }
 
 public sealed record NodeDefinition

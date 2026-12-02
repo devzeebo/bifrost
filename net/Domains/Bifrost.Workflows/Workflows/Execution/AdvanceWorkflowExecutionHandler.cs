@@ -110,7 +110,7 @@ public static class AdvanceWorkflowExecutionHandler
                 await FailRoot(
                         bus,
                         message.RootWorkItemId,
-                        $"Work item data does not satisfy workflow '{snapshot.Name}' input schema: {detail}"
+                        $"Work item data does not satisfy workflow '{snapshot.Name}' input type: {detail}"
                     )
                     .ConfigureAwait(false);
                 return;

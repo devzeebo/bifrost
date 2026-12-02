@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Bifrost.TypeSchema;
 using Bifrost.Workflows.Contracts;
 
 namespace Bifrost.Workflows.Execution;
@@ -18,7 +19,7 @@ public static class WorkflowGraphNavigation
         return inputs[0];
     }
 
-    public static JsonNode RequireInputSchema(WorkflowNode workItemInput)
+    public static string RequireInputSchema(WorkflowNode workItemInput)
     {
         if (
             workItemInput.Definition?.Spec is JsonObject spec
@@ -26,10 +27,10 @@ public static class WorkflowGraphNavigation
             && schema is not null
         )
         {
-            return schema;
+            return TypeScriptTypeSchema.CoerceToTypeScript(schema);
         }
 
-        return WorkItemInputDefaults.DefaultInputSchema.DeepClone()!;
+        return WorkItemInputDefaults.DefaultInputSchema;
     }
 
     public static IReadOnlyDictionary<Guid, WorkflowPort> PortsById(WorkflowSnapshot snapshot)
@@ -166,7 +167,7 @@ public static class WorkflowGraphNavigation
                 {
                     ["id"] = port.Id.ToString("D"),
                     ["name"] = port.Name,
-                    ["schema"] = port.Schema.DeepClone(),
+                    ["schema"] = port.Schema,
                 }
             );
         }

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bifrost.TypeSchema;
 using Bifrost.Workflows.Contracts;
 
 namespace Bifrost.Workflows.ValueObjects;
@@ -186,7 +187,19 @@ public static class WorkflowGraphValidation
             throw new CommandValidationException($"Duplicate port id '{port.Id}' in workflow.");
         }
 
-        if (!JsonNode.DeepEquals(port.Schema, WorkItemInputDefaults.OutputSchema))
+        string normalizedOutputSchema;
+        try
+        {
+            normalizedOutputSchema = TypeScriptTypeSchema.Normalize(port.Schema);
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' work-item-input output schema is fixed and cannot be changed."
+            );
+        }
+
+        if (normalizedOutputSchema != WorkItemInputDefaults.OutputSchema)
         {
             throw new CommandValidationException(
                 $"Node '{Describe(node)}' work-item-input output schema is fixed and cannot be changed."
@@ -196,7 +209,7 @@ public static class WorkflowGraphValidation
         var cloned = port with
         {
             Name = port.Name.Trim(),
-            Schema = WorkItemInputDefaults.OutputSchema.DeepClone()!,
+            Schema = WorkItemInputDefaults.OutputSchema,
         };
         outputPorts[cloned.Id] = (node, cloned);
         return ([], [cloned]);
@@ -372,25 +385,28 @@ public static class WorkflowGraphValidation
             );
         }
 
-        if (inputSchema is not JsonValue and not JsonObject)
-        {
-            throw new CommandValidationException(
-                $"Node '{Describe(node)}' inputSchema must be a JSON Schema object or boolean."
-            );
-        }
-
+        string typescript;
         try
         {
-            _ = PortSchemaCompatibility.ParseWithoutRegistering(inputSchema);
+            typescript = TypeScriptTypeSchema.CoerceToTypeScript(inputSchema);
+            _ = PortSchemaCompatibility.ParseWithoutRegistering(
+                TypeScriptTypeSchema.ToJsonSchema(typescript)
+            );
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException or CommandValidationException)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' inputSchema is not a valid TypeScript type: {ex.Message}"
+            );
         }
         catch (Exception ex)
         {
             throw new CommandValidationException(
-                $"Node '{Describe(node)}' inputSchema is not a valid JSON Schema: {ex.Message}"
+                $"Node '{Describe(node)}' inputSchema is not a valid TypeScript type: {ex.Message}"
             );
         }
 
-        var normalized = new JsonObject { ["inputSchema"] = inputSchema.DeepClone()! };
+        var normalized = new JsonObject { ["inputSchema"] = typescript };
         return normalized;
     }
 
@@ -430,7 +446,19 @@ public static class WorkflowGraphValidation
 
             PortSchemaCompatibility.EnsureParseable(port.Schema, node, port);
 
-            var cloned = port with { Name = name, Schema = port.Schema.DeepClone() };
+            string typescript;
+            try
+            {
+                typescript = TypeScriptTypeSchema.Normalize(port.Schema);
+            }
+            catch (Exception ex) when (ex is TypeSchemaException or JsonException)
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' port '{name}' has an invalid TypeScript type '{port.Schema}': {ex.Message}"
+                );
+            }
+
+            var cloned = port with { Name = name, Schema = typescript };
             byRole[cloned.Id] = (node, cloned);
             normalized.Add(cloned);
         }

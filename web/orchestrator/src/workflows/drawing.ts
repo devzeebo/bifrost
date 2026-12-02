@@ -8,11 +8,8 @@ import type {
 
 export const WORK_ITEM_INPUT_STYLE = 'work-item-input'
 
-export const WORK_ITEM_OUTPUT_SCHEMA = {
-  $id: 'bifrost://work-item-output',
-  title: 'Work item',
-  type: 'object',
-} as const
+/** Fixed TypeScript type on the work-item-input output port. */
+export const WORK_ITEM_OUTPUT_SCHEMA = 'object'
 
 export const WORK_ITEM_METADATA_WORKFLOW_ID_KEY = 'workflowId'
 
@@ -45,7 +42,7 @@ export const createWorkItemInputNode = (input?: {
   readonly outputPortId?: string
   readonly x?: number
   readonly y?: number
-  readonly inputSchema?: unknown
+  readonly inputSchema?: string
 }): WorkflowNode => ({
   id: input?.id ?? crypto.randomUUID(),
   name: 'Work item',
@@ -55,12 +52,12 @@ export const createWorkItemInputNode = (input?: {
     {
       id: input?.outputPortId ?? crypto.randomUUID(),
       name: 'work item',
-      schema: { ...WORK_ITEM_OUTPUT_SCHEMA },
+      schema: WORK_ITEM_OUTPUT_SCHEMA,
     },
   ],
   definition: {
     style: WORK_ITEM_INPUT_STYLE,
-    spec: { inputSchema: input?.inputSchema ?? true },
+    spec: { inputSchema: input?.inputSchema ?? 'unknown' },
   },
 })
 
@@ -108,7 +105,7 @@ export const createBlankNode = (input: {
 export const blankPort = (id: string, name: string): WorkflowPort => ({
   id,
   name,
-  schema: true,
+  schema: 'unknown',
 })
 
 /** Next free port label: `in`, `in2`, `in3`, … */

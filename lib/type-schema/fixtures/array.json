@@ -1,0 +1,7 @@
+{
+  "typescript": "string[]",
+  "jsonSchema": {
+    "type": "array",
+    "items": { "type": "string" }
+  }
+}

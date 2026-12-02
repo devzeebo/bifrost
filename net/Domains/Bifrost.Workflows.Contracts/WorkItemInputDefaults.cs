@@ -21,27 +21,21 @@ public static class WorkItemInputDefaults
     public const string DefaultNodeName = "Work item";
     public const string OutputPortName = "work item";
 
-    /// <summary>Fixed JSON Schema on the work-item-input output port.</summary>
-    public static JsonNode OutputSchema { get; } =
-        new JsonObject
-        {
-            ["$id"] = "bifrost://work-item-output",
-            ["title"] = "Work item",
-            ["type"] = "object",
-        };
+    /// <summary>Fixed TypeScript type on the work-item-input output port.</summary>
+    public const string OutputSchema = "object";
 
     /// <summary>Default Input Schema stored on definition.spec (not a port).</summary>
-    public static JsonNode DefaultInputSchema { get; } = JsonValue.Create(true)!;
+    public const string DefaultInputSchema = "unknown";
 
     public static WorkflowNode CreateNode(
         Guid? nodeId = null,
         Guid? outputPortId = null,
         double x = 40,
         double y = 40,
-        JsonNode? inputSchema = null
+        string? inputSchema = null
     )
     {
-        var schema = (inputSchema ?? DefaultInputSchema).DeepClone()!;
+        var schema = inputSchema ?? DefaultInputSchema;
         return new WorkflowNode
         {
             Id = nodeId ?? Guid.NewGuid(),
@@ -54,7 +48,7 @@ public static class WorkItemInputDefaults
                 {
                     Id = outputPortId ?? Guid.NewGuid(),
                     Name = OutputPortName,
-                    Schema = OutputSchema.DeepClone()!,
+                    Schema = OutputSchema,
                 },
             ],
             Definition = new NodeDefinition

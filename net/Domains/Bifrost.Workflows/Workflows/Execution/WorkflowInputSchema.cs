@@ -1,21 +1,33 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Bifrost.TypeSchema;
 using Json.Schema;
 
 namespace Bifrost.Workflows.Execution;
 
 public static class WorkflowInputSchema
 {
-    public static bool Satisfies(JsonNode? instance, JsonNode schema) =>
-        TryEvaluate(instance, schema, out _);
+    public static bool Satisfies(JsonNode? instance, string typescriptSchema) =>
+        TryEvaluate(instance, typescriptSchema, out _);
 
-    public static bool TryEvaluate(JsonNode? instance, JsonNode schema, out string? detail)
+    public static bool TryEvaluate(JsonNode? instance, string typescriptSchema, out string? detail)
     {
-        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentException.ThrowIfNullOrWhiteSpace(typescriptSchema);
+
+        JsonNode schema;
+        try
+        {
+            schema = TypeScriptTypeSchema.ToJsonSchema(typescriptSchema);
+        }
+        catch (Exception ex) when (ex is TypeSchemaException or JsonException)
+        {
+            detail = $"invalid input type '{typescriptSchema}': {ex.Message}";
+            return false;
+        }
 
         if (schema is JsonValue value && value.TryGetValue<bool>(out var allowAll))
         {
-            detail = allowAll ? null : "schema is false";
+            detail = allowAll ? null : $"does not satisfy type '{typescriptSchema}'";
             return allowAll;
         }
 
@@ -36,7 +48,10 @@ public static class WorkflowInputSchema
             return true;
         }
 
-        detail = FormatEvaluationDetail(result);
+        var evaluation = FormatEvaluationDetail(result);
+        detail = string.IsNullOrWhiteSpace(evaluation)
+            ? $"does not satisfy type '{typescriptSchema}'"
+            : $"{evaluation} (type '{typescriptSchema}')";
         return false;
     }
 

@@ -22,5 +22,6 @@
     <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.Abstractions\Bifrost.MessageBus.Abstractions.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.Wolverine\Bifrost.MessageBus.Wolverine.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Rpc\Bifrost.Rpc.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.TypeSchema\Bifrost.TypeSchema.csproj" />
   </ItemGroup>
 </Project>
