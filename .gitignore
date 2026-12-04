@@ -9,6 +9,7 @@ obj/
 *.db-shm
 *.db-wal
 .worktrees/
+.workflows/
 
 .bifrost-workspaces/
 bifrost-server/.env

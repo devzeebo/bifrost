@@ -14,7 +14,9 @@ public static class MartenConfiguration
 
         opts.Projections.Add<WorkflowView>(ProjectionLifecycle.Inline);
         opts.Projections.Add<WorkflowIndex>(ProjectionLifecycle.Inline);
+        opts.Projections.Add<WorkflowVersionView>(ProjectionLifecycle.Inline);
 
         opts.Schema.For<WorkflowIndex.Model>().Identity(x => x.Id);
+        opts.Schema.For<WorkflowVersionView.Model>().Identity(x => x.Id);
     }
 }

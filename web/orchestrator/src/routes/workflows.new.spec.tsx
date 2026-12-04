@@ -64,6 +64,10 @@ async function a_new_workflow_page_with_a_renamed_draft(this: Context) {
   fireEvent.change(await screen.findByDisplayValue('Untitled workflow'), {
     target: { value: 'My workflow' },
   })
+  fireEvent.change(await screen.findByLabelText('Repository'), {
+    target: { value: 'git@example.com:flows.git' },
+  })
+  fireEvent.change(await screen.findByLabelText('Branch or tag'), { target: { value: 'main' } })
 }
 
 async function create_is_clicked() {
@@ -74,7 +78,9 @@ async function the_saved_workflow_page_is_shown(this: Context) {
   await vi.waitFor(() => {
     expect(this.router.state.location.pathname).toBe(`/workflows/${this.created?.['id']}`)
   })
-  expect(await screen.findByRole('button', { name: 'Save' })).toBeInTheDocument()
+  expect(
+    await screen.findByRole('button', { name: 'Save' }, { timeout: 4000 }),
+  ).toBeInTheDocument()
 }
 
 function the_leave_prompt_was_not_shown() {

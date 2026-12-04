@@ -7,9 +7,13 @@ import {
   createWorkflow,
   deleteWorkflow,
   getWorkflow,
+  listWorkflowVersions,
   listWorkflows,
   parseWorkflowDetail,
+  publishWorkflowVersion,
+  registerWorkflowFromRepository,
   saveWorkflow,
+  syncWorkflow,
 } from './api'
 
 describe('workflow api', () => {
@@ -111,6 +115,66 @@ describe('workflow api', () => {
     },
   })
 
+  test('getWorkflow requests a specific ref', {
+    given: {
+      a_workflow_detail_response,
+    },
+    when: {
+      getting_the_head_workflow,
+    },
+    then: {
+      the_head_ref_was_requested,
+    },
+  })
+
+  test('listWorkflowVersions maps version history', {
+    given: {
+      a_version_list_response,
+    },
+    when: {
+      listing_workflow_versions,
+    },
+    then: {
+      the_versions_are_returned,
+    },
+  })
+
+  test('publishWorkflowVersion posts the version id', {
+    given: {
+      an_empty_success_response,
+    },
+    when: {
+      publishing_a_version,
+    },
+    then: {
+      publish_was_posted,
+    },
+  })
+
+  test('syncWorkflow posts the workflow id', {
+    given: {
+      an_empty_success_response,
+    },
+    when: {
+      syncing_a_workflow,
+    },
+    then: {
+      sync_was_posted,
+    },
+  })
+
+  test('registerWorkflowFromRepository posts only the source', {
+    given: {
+      an_empty_success_response,
+    },
+    when: {
+      registering_a_workflow,
+    },
+    then: {
+      register_was_posted,
+    },
+  })
+
   test('parseWorkflowDetail rejects missing position', {
     given: {},
     when: {
@@ -138,7 +202,16 @@ function reset_fetch(this: Context) {
 function a_workflow_list_response(this: Context) {
   this.fetchMock.mockResolvedValue(
     jsonResponse({
-      items: [{ id: '11111111-1111-1111-1111-111111111111', name: 'alpha' }],
+      items: [
+        {
+          id: '11111111-1111-1111-1111-111111111111',
+          name: 'alpha',
+          source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+          headVersion: 3,
+          publishedVersion: 2,
+          hasUnpublishedChanges: true,
+        },
+      ],
     }),
   )
 }
@@ -149,6 +222,9 @@ function a_workflow_detail_response(this: Context) {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'alpha',
       version: 2,
+      commitSha: 'abc123',
+      isPublished: true,
+      source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
       nodes: [
         {
           id: '22222222-2222-2222-2222-222222222222',
@@ -223,12 +299,15 @@ async function saving_a_workflow_fails(this: Context) {
 }
 
 async function creating_a_workflow(this: Context) {
-  await createWorkflow({
-    id: '11111111-1111-1111-1111-111111111111',
-    name: 'alpha',
-    nodes: [],
-    connections: [],
-  })
+  await createWorkflow(
+    {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'alpha',
+      nodes: [],
+      connections: [],
+    },
+    { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+  )
 }
 
 async function deleting_a_workflow(this: Context) {
@@ -265,9 +344,126 @@ function parsing_a_node_without_position(this: Context) {
   }
 }
 
+async function getting_the_head_workflow(this: Context) {
+  await getWorkflow('11111111-1111-1111-1111-111111111111', 'head')
+}
+
+function a_version_list_response(this: Context) {
+  this.fetchMock.mockResolvedValue(
+    jsonResponse({
+      id: '11111111-1111-1111-1111-111111111111',
+      source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+      items: [
+        {
+          versionId: '44444444-4444-4444-4444-444444444444',
+          version: 2,
+          commitSha: 'def456',
+          name: 'alpha',
+          message: 'rename',
+          author: 'Bifrost',
+          committedAt: '2026-12-02T10:00:00+00:00',
+          isPublished: false,
+          isHead: true,
+        },
+      ],
+    }),
+  )
+}
+
+async function listing_workflow_versions(this: Context) {
+  this.result = await listWorkflowVersions('11111111-1111-1111-1111-111111111111')
+}
+
+async function publishing_a_version() {
+  await publishWorkflowVersion(
+    '11111111-1111-1111-1111-111111111111',
+    '44444444-4444-4444-4444-444444444444',
+  )
+}
+
+async function syncing_a_workflow() {
+  await syncWorkflow('11111111-1111-1111-1111-111111111111')
+}
+
+async function registering_a_workflow() {
+  await registerWorkflowFromRepository({
+    id: '11111111-1111-1111-1111-111111111111',
+    source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+  })
+}
+
+function the_head_ref_was_requested(this: Context) {
+  expect(this.fetchMock).toHaveBeenCalledWith(
+    '/get-workflow/11111111-1111-1111-1111-111111111111/head',
+    expect.objectContaining({ method: 'QUERY' }),
+  )
+}
+
+function the_versions_are_returned(this: Context) {
+  expect(this.result).toEqual({
+    source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+    items: [
+      {
+        versionId: '44444444-4444-4444-4444-444444444444',
+        version: 2,
+        commitSha: 'def456',
+        name: 'alpha',
+        message: 'rename',
+        author: 'Bifrost',
+        committedAt: '2026-12-02T10:00:00+00:00',
+        isPublished: false,
+        isHead: true,
+      },
+    ],
+  })
+}
+
+function publish_was_posted(this: Context) {
+  expect(this.fetchMock).toHaveBeenCalledWith(
+    '/publish-workflow-version',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        id: '11111111-1111-1111-1111-111111111111',
+        versionId: '44444444-4444-4444-4444-444444444444',
+      }),
+    }),
+  )
+}
+
+function sync_was_posted(this: Context) {
+  expect(this.fetchMock).toHaveBeenCalledWith(
+    '/sync-workflow',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ id: '11111111-1111-1111-1111-111111111111' }),
+    }),
+  )
+}
+
+function register_was_posted(this: Context) {
+  expect(this.fetchMock).toHaveBeenCalledWith(
+    '/create-workflow',
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({
+        id: '11111111-1111-1111-1111-111111111111',
+        source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+      }),
+    }),
+  )
+}
+
 function the_summaries_are_returned(this: Context) {
   expect(this.result).toEqual([
-    { id: '11111111-1111-1111-1111-111111111111', name: 'alpha' },
+    {
+      id: '11111111-1111-1111-1111-111111111111',
+      name: 'alpha',
+      source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+      headVersion: 3,
+      publishedVersion: 2,
+      hasUnpublishedChanges: true,
+    },
   ])
 }
 
@@ -276,6 +472,9 @@ function the_detail_is_returned(this: Context) {
     id: '11111111-1111-1111-1111-111111111111',
     name: 'alpha',
     version: 2,
+    commitSha: 'abc123',
+    isPublished: true,
+    source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
     nodes: [
       {
         id: '22222222-2222-2222-2222-222222222222',
@@ -312,7 +511,10 @@ function a_validation_error_is_thrown(this: Context) {
 function create_was_posted(this: Context) {
   expect(this.fetchMock).toHaveBeenCalledWith(
     '/create-workflow',
-    expect.objectContaining({ method: 'POST' }),
+    expect.objectContaining({
+      method: 'POST',
+      body: expect.stringContaining('"source":{"repository":"repo","subpath":"workflows/a","ref":"main"}'),
+    }),
   )
 }
 

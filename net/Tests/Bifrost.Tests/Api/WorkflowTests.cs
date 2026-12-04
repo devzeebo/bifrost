@@ -8,7 +8,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
 using Bifrost.Rpc;
+using Bifrost.Tests.Support;
 using Bifrost.Workflows.Contracts;
+using Bifrost.Workflows.Git;
 using Bifrost.WorkItems.Contracts;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -33,6 +35,8 @@ public sealed class WorkflowApiFactory : WebApplicationFactory<Workflows::Progra
 
     public RecordingWorkItemBus WorkItemBus { get; } = new();
 
+    public InMemoryWorkflowGitProvider Git { get; } = new();
+
     async Task IAsyncLifetime.InitializeAsync()
     {
         await _postgres.StartAsync();
@@ -49,6 +53,7 @@ public sealed class WorkflowApiFactory : WebApplicationFactory<Workflows::Progra
     {
         builder.UseEnvironment("Development");
         builder.UseSetting("ConnectionStrings:Marten", _connectionString);
+        builder.UseSetting("Workflows:Git:Provider", "none");
 
         builder.ConfigureTestServices(services =>
         {
@@ -61,6 +66,7 @@ public sealed class WorkflowApiFactory : WebApplicationFactory<Workflows::Progra
             }
 
             services.AddSingleton<IBifrostBus>(WorkItemBus);
+            services.AddWorkflowGitProvider(_ => Git);
         });
     }
 
@@ -196,7 +202,7 @@ public sealed class RecordingWorkItemBus : IBifrostBus
 public sealed class WorkflowApiCollection : ICollectionFixture<WorkflowApiFactory>;
 
 [Collection("workflows-api")]
-public class WorkflowTests
+public partial class WorkflowTests
 {
     readonly WorkflowApiFactory _factory;
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -227,6 +233,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "bdd workflow",
                     nodes = WithEntry(new
                         {
@@ -302,6 +309,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "linked",
                     nodes = WithEntry(Node(
                             producerId,
@@ -367,6 +375,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "fan-out",
                     nodes = WithEntry(Node(
                             producerId,
@@ -748,6 +757,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "linked",
                     nodes,
                     connections = new[]
@@ -871,6 +881,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "with-id",
                     nodes,
                     connections,
@@ -913,6 +924,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "draft",
                     nodes = WithEntry(Node(
                             firstNodeId,
@@ -1296,6 +1308,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "empty",
                     nodes = Array.Empty<object>(),
                 }
@@ -1371,6 +1384,7 @@ public class WorkflowTests
         _factory.WorkItemBus.Clear();
         var workflowId = Guid.NewGuid();
         await CreateEmpty(client, workflowId);
+        await Publish(client, workflowId);
 
         var response = await Post(
             client,
@@ -1407,6 +1421,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "attachable",
                     nodes = new object[]
                     {
@@ -1430,6 +1445,7 @@ public class WorkflowTests
                 }
             )
         ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await Publish(client, workflowId);
 
         (
             await Post(
@@ -1478,6 +1494,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "attach-retry",
                     nodes = new object[]
                     {
@@ -1501,6 +1518,7 @@ public class WorkflowTests
                 }
             )
         ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await Publish(client, workflowId);
 
         _factory.WorkItemBus.SeedLedger(
             new CreateWorkItemApi.Command
@@ -1762,6 +1780,7 @@ public class WorkflowTests
                 new
                 {
                     id = workflowId,
+                    source = DefaultSource(workflowId),
                     name = "draft",
                     nodes = Array.Empty<object>(),
                 }
@@ -1856,6 +1875,24 @@ public class WorkflowTests
         response.EnsureSuccessStatusCode();
         await using var stream = await response.Content.ReadAsStreamAsync();
         return await JsonSerializer.DeserializeAsync<T>(stream, JsonOptions);
+    }
+
+    internal static async Task Publish(HttpClient client, Guid workflowId, string? versionRef = null)
+    {
+        var versions = await Query<ListWorkflowVersionsApi.Response>(
+            client,
+            $"/list-workflow-versions/{workflowId}"
+        );
+        var target = versionRef is null
+            ? versions!.Items.Single(x => x.IsHead)
+            : versions!.Items.Single(x => x.Version.ToString() == versionRef);
+        (
+            await Post(
+                client,
+                "/publish-workflow-version",
+                new { id = workflowId, versionId = target.VersionId }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
     static async Task<HttpResponseMessage> QueryRaw(HttpClient client, string path)

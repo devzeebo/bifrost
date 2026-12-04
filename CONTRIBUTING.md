@@ -13,7 +13,9 @@ Thanks for contributing to Bifrost.
 | `net/Domains/Bifrost.Skills.Contracts` | Skills API contracts: capabilities, criteria, evals, publishing |
 | `net/Domains/Bifrost.Skills` | Skills bounded context — workshop domain. Marten schema `skills` |
 | `net/Domains/Bifrost.Workflows.Contracts` | Workflow API contracts: create/save/get/list with nested nodes |
-| `net/Domains/Bifrost.Workflows` | Workflow bounded context — node graph domain. Marten schema `workflows` |
+| `net/Domains/Bifrost.Workflows` | Workflow bounded context — node graph domain. Marten schema `workflows` (stores each workflow's git source tuple, version history, and published pointer; definitions themselves live in git) |
+| `net/Infrastructure/Bifrost.Workflows.Git.Abstractions` | Packable `IWorkflowGitProvider` abstraction; implement it to plug in your own git backend (loaded as a plugin, see below) |
+| `net/Infrastructure/Bifrost.Workflows.Git.LibGit2` | Built-in provider (assembly `libgit2`) built on LibGit2Sharp with a local bare-clone cache; shipped in the image as the `libgit2` plugin |
 | `net/Domains/Bifrost.WorkerNode` | Registers itself and heartbeats. Wolverine with a local SQLite outbox, no Postgres or Marten. Sends through `IBifrostBus` |
 | `web/orchestrator` | Orchestrator UI (cluster status, usage, and skills workshop) |
 | `net/Infrastructure/Bifrost.MessageBus.Abstractions` | `IBifrostBus`, envelopes, RPC wire contracts, provider surface |
@@ -55,7 +57,24 @@ docker compose -f bifrost-server/docker-compose.yml up --build
 
 ### Script-node smoke
 
-To submit a work item attached to a workflow, POST `/create-attached-work-item` on the workflows host (port 8083). That command validates the workflow is startable, creates the work item with `metadata.workflowId`, asks the Orchestrator to track it without worker dispatch, and advances the run. Work Items itself stays workflow-agnostic; the Orchestrator stays graph-agnostic.
+Workflow definitions are YAML directories in a git repository (`workflow.yaml`, `nodes/<id>/spec.yaml`, `nodes/<id>/body.mjs`), addressed by a `repository | subpath | ref` tuple that every workflow supplies explicitly (there is no default repository or ref). Every commit that touches the directory is a version; new versions are unpublished until `POST /publish-workflow-version`, and only the published version runs. Commits made outside Bifrost are picked up by `POST /sync-workflow`. Workflows created before this change keep running from the database until `POST /set-workflow-source` points them at a repository directory.
+
+### Git provider plugins
+
+The workflows container never links a git provider. At startup it reads the YAML file Docker mounts at `/etc/bifrost/config.yaml` (optional) and loads the provider it names from `/app/plugins/git/<name>/<name>.dll`:
+
+```yaml
+workflows:
+  git:
+    provider: MyProvider        # default: libgit2 (built into the image); "none" loads nothing
+    settings:                   # free-form, handed to the plugin
+      endpoint: https://git.example.com
+      token: abc123
+```
+
+To write a plugin: reference the `Bifrost.Workflows.Git.Abstractions` package, add one public class implementing `IWorkflowGitProvider` (optionally constructor-injecting `WorkflowGitProviderContext` for `settings`), `dotnet publish` it, and mount the output at `/app/plugins/git/MyProvider/` so that `MyProvider.dll` and `MyProvider.deps.json` are in that folder (name the assembly `MyProvider`). The host finds the single provider class in that DLL and calls `AddWorkflowGitProvider<T>()` on it by reflection, so Bifrost does not need rebuilding. Do not ship a private copy of the abstractions assembly (it is shared with the host, as are `Microsoft.Extensions.*`). Startup fails with a clear message when the DLL is missing, exports zero or several providers, or cannot be constructed. See `bifrost-server/config/workflows.yaml` and the commented plugin volume in `bifrost-server/docker-compose.yml`.
+
+To submit a work item attached to a workflow, POST `/create-attached-work-item` on the workflows host (port 8083). That command validates the workflow's published version is startable, creates the work item with `metadata.workflowId`, asks the Orchestrator to track it without worker dispatch, and advances the run. Work Items itself stays workflow-agnostic; the Orchestrator stays graph-agnostic.
 
 Against a running stack, submit a one-off script work item (interim `data.node` contract — not a full workflow run):
 

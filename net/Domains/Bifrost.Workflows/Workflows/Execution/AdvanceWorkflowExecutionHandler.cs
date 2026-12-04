@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
+using Bifrost.Workflows.Content;
 using Bifrost.Workflows.Contracts;
 using Bifrost.Workflows.Projections;
 using Bifrost.WorkItems.Contracts;
@@ -15,6 +16,7 @@ public static class AdvanceWorkflowExecutionHandler
     public static async Task Handle(
         AdvanceWorkflowExecution message,
         IQuerySession session,
+        WorkflowResolver resolver,
         IBifrostBus bus
     )
     {
@@ -74,12 +76,13 @@ public static class AdvanceWorkflowExecutionHandler
                 return;
             }
 
-            var workflow = await session.LoadAsync<WorkflowView.Model>(workflowId);
-            if (workflow is not null && !workflow.IsDeleted)
+            try
             {
-                snapshot = WorkflowSnapshot.FromView(workflow);
+                snapshot = WorkflowSnapshot.FromResolved(
+                    await resolver.ResolvePublished(session, workflowId)
+                );
             }
-            else
+            catch (NotFoundException)
             {
                 try
                 {
@@ -100,6 +103,12 @@ public static class AdvanceWorkflowExecutionHandler
                     return;
                 }
             }
+            catch (CommandValidationException ex)
+            {
+                await FailRoot(bus, message.RootWorkItemId, ex.Message).ConfigureAwait(false);
+                return;
+            }
+
             var workItemInput = WorkflowGraphNavigation.RequireWorkItemInput(snapshot);
             var inputSchema = WorkflowGraphNavigation.RequireInputSchema(workItemInput);
             if (!WorkflowInputSchema.TryEvaluate(ledger.Data, inputSchema, out var schemaDetail))

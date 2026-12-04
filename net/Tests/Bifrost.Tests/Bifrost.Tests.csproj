@@ -10,6 +10,7 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Marten" Version="9.33.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
@@ -51,6 +52,8 @@
     <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.Wolverine\Bifrost.MessageBus.Wolverine.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.RabbitMq\Bifrost.MessageBus.RabbitMq.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Rpc\Bifrost.Rpc.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.Workflows.Git.Abstractions\Bifrost.Workflows.Git.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.Workflows.Git.LibGit2\Bifrost.Workflows.Git.LibGit2.csproj" />
     <ProjectReference Include="..\Bifrost.Rpc.TestPeer\Bifrost.Rpc.TestPeer.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Rpc.Generators\Bifrost.Rpc.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>

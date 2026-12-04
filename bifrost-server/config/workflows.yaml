@@ -1,0 +1,11 @@
+# Mounted into the workflows container at /etc/bifrost/config.yaml.
+workflows:
+  git:
+    # Plugin name: loaded from /app/plugins/git/<provider>/<provider>.dll. "libgit2" ships in the image.
+    provider: libgit2
+    # Free-form settings handed to the plugin.
+    settings:
+      cacheDirectory: /var/lib/bifrost/git-cache
+      initializeMissingLocalRepositories: true
+      # username: git
+      # token: <personal access token for HTTPS remotes>

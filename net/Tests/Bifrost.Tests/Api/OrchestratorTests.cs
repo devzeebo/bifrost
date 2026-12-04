@@ -182,6 +182,7 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                             RootWorkItemId = rootWorkItemId,
                         },
                         session,
+                        TestWorkflowResolver.Instance,
                         bus
                     );
                 }
@@ -209,6 +210,7 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                             RootWorkItemId = command.WorkItemId,
                         },
                         session,
+                        TestWorkflowResolver.Instance,
                         bus
                     );
                 }

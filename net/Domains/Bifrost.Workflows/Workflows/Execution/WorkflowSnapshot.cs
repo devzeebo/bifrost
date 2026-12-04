@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Bifrost.Workflows.Contracts;
-using Bifrost.Workflows.Projections;
+using Bifrost.Workflows.Content;
 
 namespace Bifrost.Workflows.Execution;
 
@@ -11,6 +11,8 @@ public sealed record WorkflowSnapshot
     public required Guid Id { get; init; }
     public required string Name { get; init; }
     public required long Version { get; init; }
+    public string? CommitSha { get; init; }
+    public Guid? VersionId { get; init; }
     public required IReadOnlyList<WorkflowNode> Nodes { get; init; }
     public required IReadOnlyList<WorkflowConnection> Connections { get; init; }
 
@@ -21,12 +23,14 @@ public sealed record WorkflowSnapshot
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static WorkflowSnapshot FromView(WorkflowView.Model workflow) =>
+    public static WorkflowSnapshot FromResolved(ResolvedWorkflow workflow) =>
         new()
         {
             Id = workflow.Id,
             Name = workflow.Name,
             Version = workflow.Version,
+            CommitSha = workflow.CommitSha,
+            VersionId = workflow.VersionId,
             Nodes = workflow.Nodes,
             Connections = workflow.Connections,
         };
@@ -37,6 +41,8 @@ public sealed record WorkflowSnapshot
             Id = workflow.Id,
             Name = workflow.Name,
             Version = workflow.Version,
+            CommitSha = workflow.CommitSha,
+            VersionId = workflow.VersionId,
             Nodes = workflow.Nodes,
             Connections = workflow.Connections,
         };

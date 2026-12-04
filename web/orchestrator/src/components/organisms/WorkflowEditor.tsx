@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useBlocker } from '@tanstack/react-router'
 import {
   addConnection,
@@ -28,6 +28,10 @@ type WorkflowEditorProps = {
   readonly conflictOpen: boolean
   readonly saveError: string | null
   readonly exists: boolean
+  /** Version history and publishing controls, shown for workflows that exist in a repository. */
+  readonly versionPanel?: ReactNode
+  /** Where to commit a workflow that does not exist yet; shown instead of version history. */
+  readonly sourcePanel?: ReactNode
   readonly onChangeDrawing: (updater: (current: WorkflowDrawing) => WorkflowDrawing) => void
   readonly onChangeName: (name: string) => void
   readonly onSave: () => Promise<boolean>
@@ -45,6 +49,8 @@ export const WorkflowEditor = ({
   conflictOpen,
   saveError,
   exists,
+  versionPanel,
+  sourcePanel,
   onChangeDrawing,
   onChangeName,
   onSave,
@@ -150,6 +156,17 @@ export const WorkflowEditor = ({
             </button>
           </div>
         </div>
+
+        {sourcePanel ? <div className="border border-line bg-surface px-4 py-3">{sourcePanel}</div> : null}
+
+        {versionPanel ? (
+          <details className="border border-line bg-surface">
+            <summary className="cursor-pointer px-4 py-2 text-xs tracking-[0.16em] text-muted uppercase">
+              Versions &amp; publishing
+            </summary>
+            <div className="max-h-64 overflow-y-auto border-t border-line">{versionPanel}</div>
+          </details>
+        ) : null}
 
         {saveError && !conflictOpen ? <p className="text-sm text-signal">{saveError}</p> : null}
         {refusalMessage ? <p className="text-sm text-signal">{refusalMessage}</p> : null}

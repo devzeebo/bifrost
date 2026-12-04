@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Plugins load from plugins/git/<name>/<name>.dll, so the built-in provider is named "libgit2". -->
+    <AssemblyName>libgit2</AssemblyName>
+    <RootNamespace>Bifrost.Workflows.Git.LibGit2</RootNamespace>
+    <Description>LibGit2Sharp implementation of IWorkflowGitProvider backed by a local clone cache.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="LibGit2Sharp" Version="0.31.0" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared with the host at runtime; never ship a private copy inside the plugin folder. -->
+    <ProjectReference Include="..\Bifrost.Workflows.Git.Abstractions\Bifrost.Workflows.Git.Abstractions.csproj">
+      <Private>false</Private>
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </ProjectReference>
+  </ItemGroup>
+</Project>

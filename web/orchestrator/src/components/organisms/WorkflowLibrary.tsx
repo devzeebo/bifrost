@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { WorkflowSummary } from '../../workflows/types'
 import { ConfirmDialog } from '../molecules/ConfirmDialog'
+import { formatSource } from './WorkflowVersionPanel'
 
 type WorkflowLibraryProps = {
   readonly items: readonly WorkflowSummary[]
@@ -32,8 +33,16 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
               params={{ workflowId: item.id }}
               className="flex min-w-0 flex-1 items-center justify-between gap-4"
             >
-              <span className="text-fg">{item.name}</span>
-              <span className="font-mono text-xs text-muted">{item.id.slice(0, 8)}</span>
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-fg">{item.name}</span>
+                <span className="truncate font-mono text-xs text-muted">
+                  {formatSource(item.source)}
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-3">
+                <PublishState item={item} />
+                <span className="font-mono text-xs text-muted">{item.id.slice(0, 8)}</span>
+              </span>
             </Link>
             <button
               type="button"
@@ -62,5 +71,27 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
         />
       ) : null}
     </>
+  )
+}
+
+const PublishState = ({ item }: { readonly item: WorkflowSummary }) => {
+  if (item.publishedVersion === null) {
+    return (
+      <span className="border border-line px-1.5 text-[0.65rem] tracking-[0.12em] text-muted uppercase">
+        Unpublished
+      </span>
+    )
+  }
+  return (
+    <span className="flex items-center gap-2">
+      <span className="border border-signal-dim px-1.5 text-[0.65rem] tracking-[0.12em] text-signal uppercase">
+        Published v{item.publishedVersion}
+      </span>
+      {item.hasUnpublishedChanges ? (
+        <span className="text-[0.65rem] tracking-[0.12em] text-muted uppercase">
+          Newer v{item.headVersion}
+        </span>
+      ) : null}
+    </span>
   )
 }

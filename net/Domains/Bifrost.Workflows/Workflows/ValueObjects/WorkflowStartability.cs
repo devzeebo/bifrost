@@ -1,11 +1,11 @@
 using Bifrost.Workflows.Contracts;
-using Bifrost.Workflows.Projections;
+using Bifrost.Workflows.Content;
 
 namespace Bifrost.Workflows.ValueObjects;
 
 public static class WorkflowStartability
 {
-    public static void EnsureStartable(WorkflowView.Model workflow)
+    public static void EnsureStartable(ResolvedWorkflow workflow)
     {
         ArgumentNullException.ThrowIfNull(workflow);
 

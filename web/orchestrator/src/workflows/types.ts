@@ -37,13 +37,46 @@ export type WorkflowDrawing = {
   readonly connections: readonly WorkflowConnection[]
 }
 
+/** Where a workflow lives in git: repository | subpath | ref (branch or tag). */
+export type WorkflowSource = {
+  readonly repository: string
+  readonly subpath: string
+  readonly ref: string
+}
+
 export type WorkflowDetail = WorkflowDrawing & {
+  /** Per-workflow version number; each version is a commit on the source ref. */
   readonly version: number
+  readonly commitSha: string | null
+  readonly isPublished: boolean
+  readonly source: WorkflowSource
 }
 
 export type WorkflowSummary = {
   readonly id: string
   readonly name: string
+  readonly source: WorkflowSource
+  readonly headVersion: number | null
+  readonly publishedVersion: number | null
+  readonly hasUnpublishedChanges: boolean
+}
+
+export type WorkflowVersion = {
+  readonly versionId: string
+  readonly version: number
+  readonly commitSha: string
+  readonly name: string
+  readonly message: string
+  readonly author: string
+  readonly committedAt: string
+  readonly isPublished: boolean
+  readonly isHead: boolean
+}
+
+export type WorkflowVersionList = {
+  readonly source: WorkflowSource
+  /** Newest first. */
+  readonly items: readonly WorkflowVersion[]
 }
 
 export type SaveRefusalHighlight = {

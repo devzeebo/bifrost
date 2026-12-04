@@ -59,6 +59,63 @@ describe('work items route', () => {
     },
   })
 
+  test('create form renders the workflow input schema as fields', {
+    given: {
+      an_empty_board,
+      a_workflow_library,
+      a_workflow_with_a_typed_input,
+    },
+    when: {
+      the_work_items_page_opens,
+      the_create_form_is_opened,
+      the_input_fields_are_filled,
+      a_workflow_work_item_is_submitted,
+    },
+    then: {
+      the_input_is_not_raw_json,
+      attach_was_posted,
+      the_posted_data_matches_the_fields,
+    },
+  })
+
+  test('create form requires required input fields', {
+    given: {
+      an_empty_board,
+      a_workflow_library,
+      a_workflow_with_a_typed_input,
+    },
+    when: {
+      the_work_items_page_opens,
+      the_create_form_is_opened,
+      the_input_loads,
+      a_workflow_work_item_is_submitted,
+    },
+    then: {
+      the_title_is_reported_required,
+      nothing_was_posted,
+    },
+  })
+
+  test('create form clears errors once fields are fixed and then submits', {
+    given: {
+      an_empty_board,
+      a_workflow_library,
+      a_workflow_with_a_typed_input,
+    },
+    when: {
+      the_work_items_page_opens,
+      the_create_form_is_opened,
+      the_input_loads,
+      a_workflow_work_item_is_submitted,
+      the_required_fields_are_filled,
+      the_form_is_submitted_again,
+    },
+    then: {
+      the_errors_are_gone,
+      attach_was_posted,
+    },
+  })
+
   test('done column hide confirms and removes the item', {
     given: {
       a_full_board,
@@ -79,8 +136,15 @@ type Context = {
   pending: readonly TrackedWorkItem[]
   active: readonly TrackedWorkItem[]
   terminal: readonly TrackedWorkItem[]
-  workflows: readonly { id: string; name: string }[]
+  workflows: readonly {
+    id: string
+    name: string
+    source: { repository: string; subpath: string; ref: string }
+    publishedVersion: number
+  }[]
   posts: string[]
+  inputSchema: string
+  attachBodies: { data?: unknown }[]
 }
 
 function reset_page(this: Context) {
@@ -92,6 +156,8 @@ function reset_page(this: Context) {
   this.terminal = []
   this.workflows = []
   this.posts = []
+  this.inputSchema = 'unknown'
+  this.attachBodies = []
 }
 
 function an_empty_board(this: Context) {
@@ -101,7 +167,18 @@ function an_empty_board(this: Context) {
 }
 
 function a_workflow_library(this: Context) {
-  this.workflows = [{ id: workflowId, name: 'bdd workflow' }]
+  this.workflows = [
+    {
+      id: workflowId,
+      name: 'bdd workflow',
+      source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+      publishedVersion: 1,
+    },
+  ]
+}
+
+function a_workflow_with_a_typed_input(this: Context) {
+  this.inputSchema = '{ title: string; priority?: number; kind: "bug" | "feature"; tags: string[] }'
 }
 
 function a_full_board(this: Context) {
@@ -123,6 +200,7 @@ async function the_work_items_page_opens(this: Context) {
   const terminal = this.terminal
   const workflows = this.workflows
   const context = this
+  const inputSchema = this.inputSchema
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -140,8 +218,29 @@ async function the_work_items_page_opens(this: Context) {
       if (url.includes('/list-workflows')) {
         return jsonResponse({ items: workflows })
       }
+      if (url.includes('/get-workflow/') && method === 'QUERY') {
+        return jsonResponse({
+          id: workflowId,
+          name: 'bdd workflow',
+          version: 1,
+          isPublished: true,
+          source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+          connections: [],
+          nodes: [
+            {
+              id: 'bbbbbbbb-1111-1111-1111-111111111111',
+              name: 'Work item',
+              position: { x: 0, y: 0 },
+              inputs: [],
+              outputs: [{ id: 'cccccccc-1111-1111-1111-111111111111', name: 'work item', schema: 'object' }],
+              definition: { style: 'work-item-input', spec: { inputSchema } },
+            },
+          ],
+        })
+      }
       if (url.includes('/create-attached-work-item') && method === 'POST') {
         context.posts.push('attach')
+        context.attachBodies.push(JSON.parse(String(init?.body ?? '{}')) as { data?: unknown })
         return new Response(null, { status: 204 })
       }
       if (url.includes('/create-tracked-work-item') && method === 'POST') {
@@ -178,7 +277,66 @@ async function the_create_form_is_opened() {
 }
 
 async function a_workflow_work_item_is_submitted() {
-  fireEvent.click(await screen.findByRole('button', { name: 'Submit' }))
+  await vi.waitFor(() => {
+    expect(screen.getByRole('button', { name: 'Submit' })).toBeEnabled()
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Submit' }))
+}
+
+async function the_form_is_submitted_again() {
+  await a_workflow_work_item_is_submitted()
+}
+
+async function the_input_loads() {
+  expect(await screen.findByLabelText('Title *')).toBeInTheDocument()
+}
+
+async function the_input_fields_are_filled() {
+  fireEvent.change(await screen.findByLabelText('Title *'), { target: { value: 'Fix it' } })
+  fireEvent.change(screen.getByLabelText('Priority'), { target: { value: '3' } })
+  fireEvent.change(screen.getByLabelText('Kind *'), { target: { value: '1' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add Tags' }))
+  fireEvent.change(screen.getByLabelText('Tag 1 *'), { target: { value: 'ui' } })
+}
+
+async function the_input_is_not_raw_json() {
+  expect(screen.queryByLabelText(/JSON/)).not.toBeInTheDocument()
+}
+
+async function the_posted_data_matches_the_fields(this: Context) {
+  await vi.waitFor(() => {
+    expect(this.attachBodies[0]?.data).toEqual({
+      title: 'Fix it',
+      priority: 3,
+      kind: 'feature',
+      tags: ['ui'],
+    })
+  })
+}
+
+async function the_required_fields_are_filled() {
+  await vi.waitFor(() => {
+    expect(screen.getAllByText('Required')).toHaveLength(2)
+  })
+  fireEvent.change(screen.getByLabelText('Title *'), { target: { value: 'Fix it' } })
+  fireEvent.change(screen.getByLabelText('Kind *'), { target: { value: '0' } })
+}
+
+async function the_errors_are_gone() {
+  expect(screen.queryByText('Required')).not.toBeInTheDocument()
+}
+
+async function the_title_is_reported_required() {
+  await vi.waitFor(() => {
+    // Every required field is reported at once, each beside its own input.
+    expect(screen.getAllByText('Required')).toHaveLength(2)
+  })
+  expect(screen.getByLabelText('Title *').parentElement?.parentElement).toHaveTextContent('Required')
+  expect(screen.getByLabelText('Kind *').parentElement?.parentElement).toHaveTextContent('Required')
+}
+
+async function nothing_was_posted(this: Context) {
+  expect(this.posts).toEqual([])
 }
 
 async function attach_was_posted(this: Context) {

@@ -180,7 +180,7 @@ async function resolveBodyAndImage({ bodyFile, workflowId, workflowsUrl }) {
   if (workflowId) {
     const result = await httpJson(
       "QUERY",
-      `${workflowsUrl}/get-workflow/${workflowId}`,
+      `${workflowsUrl}/get-workflow/${workflowId}/head`,
       {},
     );
     if (result.status !== 200) {

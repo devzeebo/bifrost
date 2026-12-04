@@ -2,9 +2,9 @@ import { defineConfig } from "vite-plus";
 
 export default defineConfig({
   pack: {
-    dts: {
-      tsgo: true,
-    },
+    // The package is consumed from source (`exports` -> ./src/index.ts) and imports the shared
+    // lib/type-schema outside this project, which tsgo cannot emit declarations for.
+    dts: false,
   },
   lint: {
     options: {

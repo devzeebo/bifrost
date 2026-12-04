@@ -1,4 +1,7 @@
 using Bifrost.MessageBus;
+using Bifrost.Workflows.Content;
+using Bifrost.Workflows.Git;
+using Microsoft.Extensions.Configuration;
 using Bifrost.Rpc;
 using Bifrost.Workflows.Contracts;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,12 +24,31 @@ public static class WorkflowsServiceCollectionExtensions
             services.Command<CreateWorkflowApi.Command>();
             services.Command<SaveWorkflowApi.Command>();
             services.Command<DeleteWorkflowApi.Command>();
+            services.Command<SyncWorkflowApi.Command>();
+            services.Command<SetWorkflowSourceApi.Command>();
+            services.Command<PublishWorkflowVersionApi.Command>();
             services.Command<CreateAttachedWorkItemApi.Command>();
             services.Command<StartAttachedWorkflowApi.Command>();
             services.Command<CancelAttachedWorkflowRootApi.Command>();
 
             services.Query<GetWorkflowApi.Query, GetWorkflowApi.Response>();
             services.Query<ListWorkflowsApi.Query, ListWorkflowsApi.Response>();
+            services.Query<ListWorkflowVersionsApi.Query, ListWorkflowVersionsApi.Response>();
+            return services;
+        }
+
+        /// <summary>
+        /// Registers repo-backed workflow content services. The git provider itself is registered by
+        /// <see cref="GitProviderPluginServiceCollectionExtensions.AddWorkflowGitProviderPlugin"/>.
+        /// </summary>
+        public IServiceCollection AddWorkflowContent(IConfiguration configuration)
+        {
+            ArgumentNullException.ThrowIfNull(services);
+            services.Configure<WorkflowRepositoryOptions>(
+                configuration.GetSection(WorkflowRepositoryOptions.SectionName)
+            );
+            services.AddSingleton<WorkflowContentStore>();
+            services.AddSingleton<WorkflowResolver>();
             return services;
         }
 

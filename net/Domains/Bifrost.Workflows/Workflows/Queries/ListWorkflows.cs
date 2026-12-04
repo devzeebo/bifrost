@@ -22,7 +22,15 @@ public static class ListWorkflowsHandler
             [
                 .. items
                     .OrderBy(x => x.Name)
-                    .Select(x => new ListWorkflowsApi.Response.Item { Id = x.Id, Name = x.Name }),
+                    .Select(x => new ListWorkflowsApi.Response.Item
+                    {
+                        Id = x.Id,
+                        Name = x.Name,
+                        Source = x.Source,
+                        HeadVersion = x.HeadVersion,
+                        PublishedVersion = x.PublishedVersion,
+                        HasUnpublishedChanges = x.PublishedVersion != x.HeadVersion,
+                    }),
             ],
         };
     }

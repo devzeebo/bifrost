@@ -1,26 +1,43 @@
+using Bifrost.Workflows.Content;
 using Bifrost.Workflows.Contracts;
-using Bifrost.Workflows.Projections;
 using Marten;
+using Microsoft.AspNetCore.Mvc;
 
 namespace Bifrost.Workflows.Queries;
 
 public static class GetWorkflowHandler
 {
     [WolverineQuery("/get-workflow/{id}")]
-    public static Task<GetWorkflowApi.Response> Get(Guid id, IQuerySession session) =>
-        Handle(new GetWorkflowApi.Query { Id = id }, session);
+    public static Task<GetWorkflowApi.Response> Get(
+        Guid id,
+        IQuerySession session,
+        [FromServices] WorkflowResolver resolver,
+        CancellationToken cancellationToken
+    ) => Handle(new GetWorkflowApi.Query { Id = id }, session, resolver, cancellationToken);
+
+    [WolverineQuery("/get-workflow/{id}/{versionRef}")]
+    public static Task<GetWorkflowApi.Response> GetVersion(
+        Guid id,
+        string versionRef,
+        IQuerySession session,
+        [FromServices] WorkflowResolver resolver,
+        CancellationToken cancellationToken
+    ) =>
+        Handle(
+            new GetWorkflowApi.Query { Id = id, Ref = versionRef },
+            session,
+            resolver,
+            cancellationToken
+        );
 
     public static async Task<GetWorkflowApi.Response> Handle(
         GetWorkflowApi.Query query,
-        IQuerySession session
+        IQuerySession session,
+        WorkflowResolver resolver,
+        CancellationToken cancellationToken
     )
     {
-        var workflow = await session.LoadAsync<WorkflowView.Model>(query.Id);
-        if (workflow is null || workflow.IsDeleted)
-        {
-            throw new NotFoundException($"Workflow {query.Id} not found.");
-        }
-
+        var workflow = await resolver.Resolve(session, query.Id, query.Ref, cancellationToken);
         return new GetWorkflowApi.Response
         {
             Id = workflow.Id,
@@ -28,6 +45,10 @@ public static class GetWorkflowHandler
             Version = workflow.Version,
             Nodes = workflow.Nodes,
             Connections = workflow.Connections,
+            CommitSha = workflow.CommitSha,
+            VersionId = workflow.VersionId,
+            IsPublished = workflow.IsPublished,
+            Source = workflow.Source,
         };
     }
 }

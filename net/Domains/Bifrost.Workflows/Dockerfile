@@ -10,8 +10,12 @@ COPY net/Infrastructure/Bifrost.Rpc.Generators net/Infrastructure/Bifrost.Rpc.Ge
 COPY net/Infrastructure/Bifrost.Rpc net/Infrastructure/Bifrost.Rpc
 COPY net/Infrastructure/Bifrost.MessageBus.Abstractions net/Infrastructure/Bifrost.MessageBus.Abstractions
 COPY net/Infrastructure/Bifrost.MessageBus.Wolverine net/Infrastructure/Bifrost.MessageBus.Wolverine
+COPY net/Infrastructure/Bifrost.Workflows.Git.Abstractions net/Infrastructure/Bifrost.Workflows.Git.Abstractions
+COPY net/Infrastructure/Bifrost.Workflows.Git.LibGit2 net/Infrastructure/Bifrost.Workflows.Git.LibGit2
 COPY net/Domains/Bifrost.Workflows net/Domains/Bifrost.Workflows
 RUN dotnet publish net/Domains/Bifrost.Workflows/Bifrost.Workflows.csproj -c Release -o /app
+# Built-in git provider, loaded at startup like any other plugin from plugins/git/<name>/<name>.dll.
+RUN dotnet publish net/Infrastructure/Bifrost.Workflows.Git.LibGit2/Bifrost.Workflows.Git.LibGit2.csproj -c Release -o /app/plugins/git/libgit2
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

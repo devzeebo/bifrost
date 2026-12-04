@@ -4,6 +4,7 @@ using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
 using Bifrost.Workflows.Contracts;
 using Bifrost.Workflows.Execution;
+using Bifrost.Workflows.Plugins;
 using JasperFx;
 using JasperFx.CodeGeneration;
 using Marten;
@@ -12,6 +13,8 @@ using Wolverine;
 using Wolverine.Marten;
 
 var builder = WebApplication.CreateBuilder(args);
+// Docker mounts the config file directly at this path.
+builder.Configuration.AddYamlConfigFile("/etc/bifrost/config.yaml", optional: true);
 
 var connectionString =
     builder.Configuration["ConnectionStrings:Marten"]
@@ -56,6 +59,8 @@ builder.Services.AddRpcHost(options =>
 
 builder.Services.AddMessageBus();
 builder.Services.AddWolverineHttp();
+builder.Services.AddWorkflowGitProviderPlugin(builder.Configuration);
+builder.Services.AddWorkflowContent(builder.Configuration);
 builder.Services.AddWorkflowHandlers();
 
 var app = builder.Build();

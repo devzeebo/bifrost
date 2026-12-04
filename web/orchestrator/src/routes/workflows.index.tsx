@@ -1,25 +1,46 @@
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { useState } from 'react'
+import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import { RegisterWorkflowForm } from '../components/organisms/RegisterWorkflowForm'
 import { WorkflowLibrary } from '../components/organisms/WorkflowLibrary'
 import { PageLayout } from '../components/templates/PageLayout'
 import { useWorkflowLibrary } from '../workflows/useWorkflowLibrary'
 
 const WorkflowLibraryPage = () => {
   const library = useWorkflowLibrary()
+  const navigate = useNavigate()
+  const [registering, setRegistering] = useState(false)
 
   return (
     <PageLayout
       title="Workflows"
-      subtitle="Create and edit drawings of nodes and connections."
+      subtitle="Workflow definitions stored in git: edit, version, and publish."
       current="workflows"
       actions={
-        <Link
-          to="/workflows/new"
-          className="border border-signal-dim px-4 py-2 text-xs tracking-[0.16em] text-signal uppercase"
-        >
-          New workflow
-        </Link>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setRegistering((current) => !current)}
+            className="border border-line px-4 py-2 text-xs tracking-[0.16em] text-fg uppercase"
+          >
+            Add from repository
+          </button>
+          <Link
+            to="/workflows/new"
+            className="border border-signal-dim px-4 py-2 text-xs tracking-[0.16em] text-signal uppercase"
+          >
+            New workflow
+          </Link>
+        </div>
       }
     >
+      {registering ? (
+        <RegisterWorkflowForm
+          onCancel={() => setRegistering(false)}
+          onRegistered={(workflowId) => {
+            void navigate({ to: '/workflows/$workflowId', params: { workflowId } })
+          }}
+        />
+      ) : null}
       {library.status === 'loading' ? (
         <p className="text-sm text-muted">Loading workflows…</p>
       ) : null}

@@ -5,6 +5,9 @@ namespace Bifrost.Workflows.Contracts;
 [BusAddress("workflows")]
 public static class SaveWorkflowApi
 {
+    /// <summary>
+    /// Commits a new version of the workflow to its repository. The version is recorded unpublished.
+    /// </summary>
     public sealed record Command
     {
         public required Guid Id { get; init; }
@@ -13,5 +16,6 @@ public static class SaveWorkflowApi
         public IReadOnlyList<WorkflowConnection> Connections { get; init; } = [];
         public required long ExpectedVersion { get; init; }
         public bool Overwrite { get; init; }
+        public string? Message { get; init; }
     }
 }

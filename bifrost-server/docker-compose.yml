@@ -191,10 +191,24 @@ services:
       ConnectionStrings__Marten: Host=postgres;Port=5432;Database=bifrost;Username=bifrost;Password=bifrost
       Bifrost__BusSocket: /run/bifrost/bus.sock
       ASPNETCORE_URLS: http://+:8080
+      # The local workflow repository is bind-mounted from the host; tell git it is trusted.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: "safe.directory"
+      GIT_CONFIG_VALUE_0: "/var/lib/bifrost/.workflows/git-clone-branch"
+      GIT_CONFIG_GLOBAL: "/var/lib/bifrost/gitconfig"
+      HOME: "/var/lib/bifrost"
     ports:
       - "8083:8080"
     volumes:
       - workflows_bus_sock:/run/bifrost
+      - workflows_git:/var/lib/bifrost
+      # Local workflow definitions repository (working tree: /var/lib/bifrost/.workflows/git-clone-branch).
+      - ../.workflows:/var/lib/bifrost/.workflows:rw
+      # Git provider, its credentials and the default workflow repository live in this file.
+      - ./config/workflows.yaml:/etc/bifrost/config.yaml:ro
+      # Custom git providers: mount a published plugin next to the built-in libgit2 one and set
+      # workflows.git.provider to its name in config/workflows.yaml.
+      # - ./plugins/git/MyProvider:/app/plugins/git/MyProvider:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -226,3 +240,4 @@ volumes:
   worker_outbox:
   skills_bus_sock:
   workflows_bus_sock:
+  workflows_git:

@@ -1,9 +1,9 @@
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
+using Bifrost.Workflows.Content;
 using Bifrost.Workflows.Contracts;
 using Bifrost.Workflows.Execution;
-using Bifrost.Workflows.Projections;
 using Bifrost.Workflows.ValueObjects;
 using Bifrost.WorkItems.Contracts;
 using Marten;
@@ -16,11 +16,21 @@ public static class CreateAttachedWorkItemHandler
 {
     public static async Task Validate(
         CreateAttachedWorkItemApi.Command command,
-        IQuerySession session
+        IQuerySession session,
+        WorkflowResolver resolver,
+        CancellationToken cancellationToken
     )
     {
-        var workflow = await session.LoadAsync<WorkflowView.Model>(command.WorkflowId);
-        if (workflow is null || workflow.IsDeleted)
+        ResolvedWorkflow workflow;
+        try
+        {
+            workflow = await resolver.ResolvePublished(
+                session,
+                command.WorkflowId,
+                cancellationToken
+            );
+        }
+        catch (NotFoundException)
         {
             throw new CommandValidationException(
                 $"Workflow {command.WorkflowId} does not exist."

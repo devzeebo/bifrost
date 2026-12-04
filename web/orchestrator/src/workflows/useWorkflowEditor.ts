@@ -9,7 +9,7 @@ import {
 } from './api'
 import { emptyDrawing, isDrawingDirty, snapshotDrawing } from './drawing'
 import { highlightFromRefusal } from './refusalHighlight'
-import type { SaveRefusalHighlight, WorkflowDrawing } from './types'
+import type { SaveRefusalHighlight, WorkflowDrawing, WorkflowSource } from './types'
 
 type EditorMode = 'new' | 'existing'
 
@@ -42,6 +42,8 @@ type EditorControls = {
 export const useWorkflowEditor = (
   workflowId: string,
   mode: EditorMode,
+  /** Where a new workflow is committed; required to create one (there is no default). */
+  createSource: WorkflowSource | null = null,
 ): { readonly state: LoadState } & EditorControls => {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [baseline, setBaseline] = useState<string | null>(null)
@@ -49,7 +51,7 @@ export const useWorkflowEditor = (
   const loadExisting = useCallback(async () => {
     setState({ status: 'loading' })
     try {
-      const detail = await getWorkflow(workflowId)
+      const detail = await getWorkflow(workflowId, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,
@@ -140,7 +142,11 @@ export const useWorkflowEditor = (
     setState({ ...ready, saving: true, saveError: null, refusal: null })
     try {
       if (!exists) {
-        await createWorkflow(ready.drawing)
+        if (createSource === null) {
+          setState({ ...ready, saving: false, saveError: 'Choose a repository and branch first.' })
+          return false
+        }
+        await createWorkflow(ready.drawing, createSource)
         exists = true
         setState({
           ...ready,
@@ -156,7 +162,7 @@ export const useWorkflowEditor = (
           overwrite,
         })
       }
-      const detail = await getWorkflow(ready.drawing.id)
+      const detail = await getWorkflow(ready.drawing.id, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,
@@ -214,7 +220,7 @@ export const useWorkflowEditor = (
     const ready = state
     setState({ ...ready, saving: true, saveError: null })
     try {
-      const detail = await getWorkflow(workflowId)
+      const detail = await getWorkflow(workflowId, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,

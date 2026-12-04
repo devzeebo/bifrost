@@ -79,8 +79,14 @@ data must satisfy; the default is `"unknown"` (anything allowed).
 There is no validate-only call. Save *is* validation: it either lands or
 returns 400 with the rule that failed. Draft freely, save, read `detail`.
 ## Authoring loop
-1. `QUERY /list-workflows` on 8083 → `{ "items": [ {"id","name"} ] }`
-2. `QUERY /get-workflow/{id}` on 8083 → full graph + `version`.
+Workflow definitions live in a git repository (`repository | subpath | ref`),
+not in the database. Every save is a commit on the workflow's ref; each commit
+is a *version*. New versions start **unpublished**; only the **published**
+version is what runs.
+1. `QUERY /list-workflows` on 8083 → `{ "items": [ {"id","name","source","headVersion","publishedVersion","hasUnpublishedChanges"} ] }`
+2. `QUERY /get-workflow/{id}/head` on 8083 → the latest graph + `version`
+   (+ `commitSha`, `isPublished`, `source`). Without `/head`, `/get-workflow/{id}`
+   returns the published version. Other refs: `/get-workflow/{id}/{version number | version id | commit sha}`.
 3. Modify the graph **as a whole document** (nodes + connections together).
 4. `POST /save-workflow` on 8083:
 ```json
@@ -96,11 +102,25 @@ returns 400 with the rule that failed. Draft freely, save, read `detail`.
 - `expectedVersion` must be the `version` you last read. On `409`, re-GET the
   workflow, reapply your change to the current graph, save with the new
   version. Never set `overwrite: true` unless the owner explicitly says so.
-- `POST /create-workflow` has the same body minus `expectedVersion`/`overwrite`.
+- `save-workflow` also takes an optional `"message"` (the commit message).
+- `POST /create-workflow` has the same body minus `expectedVersion`/`overwrite`,
+  and a **required** `"source": {"repository","subpath","ref"}` — there is no
+  default repository or ref, ask the owner where the workflow should live. Omit
+  `nodes` to register a workflow directory that already exists there.
+- Commits made to the ref outside Bifrost show up as unpublished versions after
+  `POST /sync-workflow` `{ "id": "..." }`; `QUERY /list-workflow-versions/{id}`
+  lists them (newest first, with `isPublished` / `isHead`).
+- `POST /publish-workflow-version` `{ "id": "...", "versionId": "..." }` makes
+  a version the one that runs. Publishing changes production behavior — ask
+  the owner first.
+- `POST /set-workflow-source` `{ "id": "...", "source": {...} }` repoints a
+  workflow at another repository, subpath, or ref.
 - `POST /delete-workflow` `{ "id": "..." }` — destructive; ask the owner first.
 Concurrent edits (the canvas UI, another agent) surface as 409 — that is the
 system protecting both writers. Merge by re-reading, never by overwriting.
 ## Starting a run
+A workflow must have a published version to start a run; each run snapshots
+the published version it started with.
 1. Mint a GUID for the root Work Item.
 2. `POST /create-attached-work-item` on 8083:
 ```json
@@ -182,6 +202,7 @@ title, then the output is readable from the run.
 {
   "id": "W",
   "name": "Extract title",
+  "source": {"repository": "<repo url or path>", "subpath": "workflows/W", "ref": "main"},
   "nodes": [
     { "id": "SRC", "name": "Work item", "position": {"x": 40, "y": 40},
       "inputs": [],
@@ -196,10 +217,12 @@ title, then the output is readable from the run.
 }
 ```
 (Use real GUIDs — `"W"` here only for brevity.)
-3. Start: mint root id `R`, then `POST /create-attached-work-item` with
+3. Publish: `QUERY /list-workflow-versions/W` → take the head `versionId`, then
+   `POST /publish-workflow-version` `{ "id": "W", "versionId": "..." }` (with the owner's go-ahead).
+4. Start: mint root id `R`, then `POST /create-attached-work-item` with
    `data: {"title": "..."}` (any object — default input type `unknown` allows all),
    then `POST /start-attached-workflow` with `workItemId: R`.
-4. Poll `QUERY /list-work-items` (8080) with `{"metadata":{"rootWorkItemId": R}}`,
+5. Poll `QUERY /list-work-items` (8080) with `{"metadata":{"rootWorkItemId": R}}`,
    read each item's tracked record (8081) until terminal, then
    `QUERY /get-work-item/{N1's work item id}` (8080) →
    `data.outputs.title` is the result.
@@ -213,8 +236,8 @@ them, tell the owner instead of improvising:
 - schedules or triggers — nothing starts a run except
   `create-attached-work-item` + `start-attached-workflow`, by design
 ## Standing etiquette
-- `overwrite: true` and `delete-workflow` need the owner's explicit word.
+- `overwrite: true`, `publish-workflow-version`, and `delete-workflow` need the owner's explicit word.
 - `actor` stays truthful: `"cursor"`, never a person's name.
 - Reasons are one honest sentence about why the change or run exists.
-- After authoring, GET the workflow back and diff your intent against it —
+- After authoring, GET the workflow back (`/get-workflow/{id}/head`) and diff your intent against it —
   the read-back is the only confirmation the server gives.

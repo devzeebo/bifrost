@@ -10,6 +10,7 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-router": "1.170.38",
     "react": "19.3.0",
     "react-dom": "19.3.0",

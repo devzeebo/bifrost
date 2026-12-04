@@ -7,40 +7,50 @@ namespace Bifrost.Workflows.Projections;
 
 public class WorkflowView : SingleStreamProjection<WorkflowView.Model, Guid>
 {
+    public const int CurrentSchemaVersion = 3;
+
     public sealed record Model
     {
         public Guid Id { get; init; }
-        public long Version { get; init; }
+        public int SchemaVersion { get; init; }
         public required string Name { get; init; }
-        public required IReadOnlyList<WorkflowNode> Nodes { get; init; }
-        public IReadOnlyList<WorkflowConnection> Connections { get; init; } = [];
+        public required WorkflowSourceRef Source { get; init; }
+        public Guid? HeadVersionId { get; init; }
+        public long HeadVersion { get; init; }
+        public Guid? PublishedVersionId { get; init; }
+        public long? PublishedVersion { get; init; }
         public bool IsDeleted { get; init; }
     }
 
-    public Model Create(IEvent<WorkflowCreated> e) =>
+    public Model Create(IEvent<WorkflowRegistered> e) =>
         new()
         {
             Id = e.Data.Id,
-            Version = e.Version,
+            SchemaVersion = CurrentSchemaVersion,
             Name = e.Data.Name,
-            Nodes = e.Data.Nodes,
-            Connections = e.Data.Connections,
-            IsDeleted = false,
+            Source = e.Data.Source,
         };
 
-    public Model Apply(IEvent<WorkflowSaved> e, Model view) =>
+    public Model Apply(WorkflowSourceChanged e, Model view) =>
         view with
         {
-            Version = e.Version,
-            Name = e.Data.Name,
-            Nodes = e.Data.Nodes,
-            Connections = e.Data.Connections,
+            Source = e.Source,
         };
 
-    public Model Apply(IEvent<WorkflowDeleted> e, Model view) =>
+    public Model Apply(WorkflowVersionRecorded e, Model view) =>
         view with
         {
-            Version = e.Version,
-            IsDeleted = true,
+            Name = e.Name,
+            HeadVersionId = e.VersionId,
+            HeadVersion = e.Sequence,
         };
+
+    public Model Apply(WorkflowPublished e, Model view) =>
+        view with
+        {
+            PublishedVersionId = e.VersionId,
+            PublishedVersion = e.Sequence,
+        };
+
+    public Model Apply(WorkflowDeleted _, Model view) => view with { IsDeleted = true };
 }

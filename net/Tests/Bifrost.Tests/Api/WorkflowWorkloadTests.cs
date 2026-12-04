@@ -140,6 +140,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "orphan-graph",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, reachable, orphan],
                 Connections =
                 [
@@ -313,6 +314,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "strict",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, node],
                 Connections =
                 [
@@ -392,6 +394,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "stranded-graph",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, stranded],
                 Connections = [],
             }
@@ -430,6 +433,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "hold-fan",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, left, right],
                 Connections =
                 [
@@ -582,6 +586,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "fan",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, left, right],
                 Connections =
                 [
@@ -689,6 +694,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "join-graph",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, left, right, join],
                 Connections =
                 [
@@ -773,6 +779,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "fan-fail",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, left, right],
                 Connections =
                 [
@@ -850,6 +857,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "cancel-fan",
                 Version = 1,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, left, right],
                 Connections =
                 [
@@ -968,6 +976,7 @@ public class WorkflowWorkloadTests
                 Id = workflowId,
                 Name = "linear",
                 Version = 3,
+                Source = new WorkflowSourceRef { Repository = "memory://workflows" },
                 Nodes = [input, first, second],
                 Connections =
                 [

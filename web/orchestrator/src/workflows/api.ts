@@ -6,7 +6,9 @@ import type {
   WorkflowDrawing,
   WorkflowNode,
   WorkflowPort,
+  WorkflowSource,
   WorkflowSummary,
+  WorkflowVersionList,
 } from './types'
 
 export class WorkflowApiError extends Error {
@@ -52,8 +54,13 @@ export const listWorkflows = async (): Promise<readonly WorkflowSummary[]> => {
   return parseWorkflowList(await response.json())
 }
 
-export const getWorkflow = async (id: string): Promise<WorkflowDetail> => {
-  const response = await fetch(`/get-workflow/${id}`, {
+/**
+ * Loads a workflow version. Without a ref the published version is returned (head when nothing is
+ * published); the editor passes `head` to work on the latest commit.
+ */
+export const getWorkflow = async (id: string, ref?: string): Promise<WorkflowDetail> => {
+  const path = ref === undefined ? `/get-workflow/${id}` : `/get-workflow/${id}/${encodeURIComponent(ref)}`
+  const response = await fetch(path, {
     method: 'QUERY',
     headers: {
       accept: 'application/json',
@@ -70,8 +77,46 @@ export const getWorkflow = async (id: string): Promise<WorkflowDetail> => {
   return parseWorkflowDetail(await response.json())
 }
 
-export const createWorkflow = async (drawing: WorkflowDrawing): Promise<void> => {
-  await postEmpty('/create-workflow', serializeDrawing(drawing))
+export const createWorkflow = async (
+  drawing: WorkflowDrawing,
+  source: WorkflowSource,
+): Promise<void> => {
+  await postEmpty('/create-workflow', { ...serializeDrawing(drawing), source })
+}
+
+/** Registers a workflow that already exists in a repository. */
+export const registerWorkflowFromRepository = async (input: {
+  readonly id: string
+  readonly source: WorkflowSource
+}): Promise<void> => {
+  await postEmpty('/create-workflow', { id: input.id, source: input.source })
+}
+
+export const listWorkflowVersions = async (id: string): Promise<WorkflowVersionList> => {
+  const response = await fetch(`/list-workflow-versions/${id}`, {
+    method: 'QUERY',
+    headers: {
+      accept: 'application/json',
+      'content-type': 'application/json',
+    },
+    body: '{}',
+  })
+  if (response.status === 404) {
+    throw new WorkflowNotFoundError(await readErrorDetail(response))
+  }
+  if (!response.ok) {
+    throw new WorkflowApiError(await readErrorDetail(response))
+  }
+  return parseWorkflowVersionList(await response.json())
+}
+
+export const publishWorkflowVersion = async (id: string, versionId: string): Promise<void> => {
+  await postEmpty('/publish-workflow-version', { id, versionId })
+}
+
+/** Records commits made to the workflow's ref outside Bifrost as new unpublished versions. */
+export const syncWorkflow = async (id: string): Promise<void> => {
+  await postEmpty('/sync-workflow', { id })
 }
 
 export const saveWorkflow = async (input: {
@@ -163,8 +208,62 @@ export const parseWorkflowList = (value: unknown): readonly WorkflowSummary[] =>
     if (!isRecord(item) || typeof item['id'] !== 'string' || typeof item['name'] !== 'string') {
       throw new WorkflowApiError('Workflow list item was invalid')
     }
-    return { id: item['id'], name: item['name'] }
+    const headVersion = item['headVersion']
+    const publishedVersion = item['publishedVersion']
+    return {
+      id: item['id'],
+      name: item['name'],
+      source: parseSource(item['source']),
+      headVersion: isFiniteNumber(headVersion) ? headVersion : null,
+      publishedVersion: isFiniteNumber(publishedVersion) ? publishedVersion : null,
+      hasUnpublishedChanges: item['hasUnpublishedChanges'] === true,
+    }
   })
+}
+
+export const parseWorkflowVersionList = (value: unknown): WorkflowVersionList => {
+  if (!isRecord(value) || !Array.isArray(value['items'])) {
+    throw new WorkflowApiError('Workflow versions response was invalid')
+  }
+  return {
+    source: parseSource(value['source']),
+    items: value['items'].map((item) => {
+      if (
+        !isRecord(item) ||
+        typeof item['versionId'] !== 'string' ||
+        !isFiniteNumber(item['version']) ||
+        typeof item['commitSha'] !== 'string' ||
+        typeof item['name'] !== 'string' ||
+        typeof item['message'] !== 'string' ||
+        typeof item['author'] !== 'string' ||
+        typeof item['committedAt'] !== 'string'
+      ) {
+        throw new WorkflowApiError('Workflow version was invalid')
+      }
+      return {
+        versionId: item['versionId'],
+        version: item['version'],
+        commitSha: item['commitSha'],
+        name: item['name'],
+        message: item['message'],
+        author: item['author'],
+        committedAt: item['committedAt'],
+        isPublished: item['isPublished'] === true,
+        isHead: item['isHead'] === true,
+      }
+    }),
+  }
+}
+
+const parseSource = (value: unknown): WorkflowSource => {
+  if (!isRecord(value) || typeof value['repository'] !== 'string') {
+    throw new WorkflowApiError('Workflow source was invalid')
+  }
+  return {
+    repository: value['repository'],
+    subpath: typeof value['subpath'] === 'string' ? value['subpath'] : '',
+    ref: typeof value['ref'] === 'string' ? value['ref'] : 'main',
+  }
 }
 
 export const parseWorkflowDetail = (value: unknown): WorkflowDetail => {
@@ -183,6 +282,9 @@ export const parseWorkflowDetail = (value: unknown): WorkflowDetail => {
     version,
     nodes: parseNodes(value['nodes']),
     connections: parseConnections(value['connections']),
+    commitSha: typeof value['commitSha'] === 'string' ? value['commitSha'] : null,
+    isPublished: value['isPublished'] === true,
+    source: parseSource(value['source']),
   }
 }
 

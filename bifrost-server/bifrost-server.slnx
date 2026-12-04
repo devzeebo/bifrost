@@ -20,6 +20,8 @@
     <Project Path="../net/Infrastructure/Bifrost.Rpc/Bifrost.Rpc.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.Rpc.Abstractions/Bifrost.Rpc.Abstractions.csproj" />
     <Project Path="../net/Infrastructure/Bifrost.Rpc.Generators/Bifrost.Rpc.Generators.csproj" />
+    <Project Path="../net/Infrastructure/Bifrost.Workflows.Git.Abstractions/Bifrost.Workflows.Git.Abstractions.csproj" />
+    <Project Path="../net/Infrastructure/Bifrost.Workflows.Git.LibGit2/Bifrost.Workflows.Git.LibGit2.csproj" />
   </Folder>
   <Folder Name="/Tests/">
     <Project Path="../net/Tests/Bifrost.Tests/Bifrost.Tests.csproj" />

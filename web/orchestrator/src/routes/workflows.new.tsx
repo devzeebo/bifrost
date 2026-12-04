@@ -1,5 +1,10 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, createFileRoute, useNavigate } from '@tanstack/react-router'
+import {
+  WorkflowSourceFields,
+  emptySourceDraft,
+  parseSourceDraft,
+} from '../components/molecules/WorkflowSourceFields'
 import { WorkflowEditor } from '../components/organisms/WorkflowEditor'
 import { EditorLayout } from '../components/templates/EditorLayout'
 import { useWorkflowEditor } from '../workflows/useWorkflowEditor'
@@ -7,7 +12,13 @@ import { useWorkflowEditor } from '../workflows/useWorkflowEditor'
 const NewWorkflowPage = () => {
   const navigate = useNavigate()
   const workflowId = useMemo(() => crypto.randomUUID(), [])
-  const editor = useWorkflowEditor(workflowId, 'new')
+  const [sourceDraft, setSourceDraft] = useState(emptySourceDraft)
+  const parsedSource = parseSourceDraft(sourceDraft)
+  const editor = useWorkflowEditor(
+    workflowId,
+    'new',
+    'source' in parsedSource ? parsedSource.source : null,
+  )
   const mountedRef = useRef(true)
 
   useEffect(() => {
@@ -44,6 +55,18 @@ const NewWorkflowPage = () => {
         conflictOpen={editor.state.conflictOpen}
         saveError={editor.state.saveError}
         exists={editor.state.exists}
+        sourcePanel={
+          <div className="flex flex-col gap-2">
+            <p className="text-xs text-muted">
+              Where the workflow is committed (repository, directory and branch or tag). Required.
+            </p>
+            <WorkflowSourceFields
+              value={sourceDraft}
+              disabled={editor.state.saving}
+              onChange={setSourceDraft}
+            />
+          </div>
+        }
         onChangeDrawing={editor.setDrawing}
         onChangeName={editor.setName}
         onSave={async () => {

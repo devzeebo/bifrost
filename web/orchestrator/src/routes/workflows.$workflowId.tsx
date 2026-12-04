@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { WorkflowEditor } from '../components/organisms/WorkflowEditor'
+import { WorkflowVersionPanel } from '../components/organisms/WorkflowVersionPanel'
 import { EditorLayout } from '../components/templates/EditorLayout'
 import { PageLayout } from '../components/templates/PageLayout'
 import { useWorkflowEditor } from '../workflows/useWorkflowEditor'
@@ -66,6 +67,11 @@ const WorkflowEditorPage = () => {
         conflictOpen={editor.state.conflictOpen}
         saveError={editor.state.saveError}
         exists={editor.state.exists}
+        versionPanel={
+          editor.state.exists ? (
+            <WorkflowVersionPanel workflowId={workflowId} reloadKey={editor.state.version} />
+          ) : null
+        }
         onChangeDrawing={editor.setDrawing}
         onChangeName={editor.setName}
         onSave={editor.save}
