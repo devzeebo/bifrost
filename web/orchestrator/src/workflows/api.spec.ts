@@ -401,7 +401,7 @@ function the_head_ref_was_requested(this: Context) {
 
 function the_versions_are_returned(this: Context) {
   expect(this.result).toEqual({
-    source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+    source: { repository: 'repo', repositoryId: null, subpath: 'workflows/a', ref: 'main' },
     items: [
       {
         versionId: '44444444-4444-4444-4444-444444444444',
@@ -459,7 +459,7 @@ function the_summaries_are_returned(this: Context) {
     {
       id: '11111111-1111-1111-1111-111111111111',
       name: 'alpha',
-      source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+      source: { repository: 'repo', repositoryId: null, subpath: 'workflows/a', ref: 'main' },
       headVersion: 3,
       publishedVersion: 2,
       hasUnpublishedChanges: true,
@@ -474,7 +474,7 @@ function the_detail_is_returned(this: Context) {
     version: 2,
     commitSha: 'abc123',
     isPublished: true,
-    source: { repository: 'repo', subpath: 'workflows/a', ref: 'main' },
+    source: { repository: 'repo', repositoryId: null, subpath: 'workflows/a', ref: 'main' },
     nodes: [
       {
         id: '22222222-2222-2222-2222-222222222222',

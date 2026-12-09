@@ -111,7 +111,20 @@ public static class AdvanceWorkflowExecutionHandler
 
             var workItemInput = WorkflowGraphNavigation.RequireWorkItemInput(snapshot);
             var inputSchema = WorkflowGraphNavigation.RequireInputSchema(workItemInput);
-            if (!WorkflowInputSchema.TryEvaluate(ledger.Data, inputSchema, out var schemaDetail))
+            JsonNode? expandedInput;
+            try
+            {
+                expandedInput = await RepositoryInputExpansion
+                    .Expand(ledger.Data, inputSchema, bus)
+                    .ConfigureAwait(false);
+            }
+            catch (CommandValidationException ex)
+            {
+                await FailRoot(bus, message.RootWorkItemId, ex.Message).ConfigureAwait(false);
+                return;
+            }
+
+            if (!WorkflowInputSchema.TryEvaluate(expandedInput, inputSchema, out var schemaDetail))
             {
                 var detail = string.IsNullOrWhiteSpace(schemaDetail)
                     ? "instance does not satisfy schema"
@@ -243,8 +256,17 @@ public static class AdvanceWorkflowExecutionHandler
             return;
         }
 
-        var concludedOutputs = await BuildConcludedOutputs(bus, snapshot, ledger, executions)
-            .ConfigureAwait(false);
+        Dictionary<Guid, JsonNode?> concludedOutputs;
+        try
+        {
+            concludedOutputs = await BuildConcludedOutputs(bus, snapshot, ledger, executions)
+                .ConfigureAwait(false);
+        }
+        catch (CommandValidationException ex)
+        {
+            await FailRoot(bus, message.RootWorkItemId, ex.Message).ConfigureAwait(false);
+            return;
+        }
         var issuedNodeIds = executions
             .Select(e =>
             {
@@ -603,9 +625,24 @@ public static class AdvanceWorkflowExecutionHandler
     {
         var outputs = new Dictionary<Guid, JsonNode?>();
         var workItemInput = WorkflowGraphNavigation.RequireWorkItemInput(snapshot);
+        var inputSchema = WorkflowGraphNavigation.RequireInputSchema(workItemInput);
+        JsonNode? expandedRootData;
+        try
+        {
+            expandedRootData = await RepositoryInputExpansion
+                .Expand(rootLedger.Data, inputSchema, bus)
+                .ConfigureAwait(false);
+        }
+        catch (CommandValidationException ex)
+        {
+            throw new CommandValidationException(
+                $"Could not expand Repository fields on work item input: {ex.Message}"
+            );
+        }
+
         foreach (var port in workItemInput.Outputs)
         {
-            outputs[port.Id] = rootLedger.Data.DeepClone();
+            outputs[port.Id] = expandedRootData?.DeepClone();
         }
 
         foreach (

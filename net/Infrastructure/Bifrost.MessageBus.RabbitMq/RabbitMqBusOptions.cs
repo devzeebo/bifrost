@@ -59,7 +59,15 @@ sealed class RabbitMqBusOptions
         string[] subscribers;
         if (!subscribersSection.Exists())
         {
-            subscribers = ["work-items", "orchestrator", "worker", "skills", "workflows"];
+            subscribers =
+            [
+                "work-items",
+                "orchestrator",
+                "worker",
+                "skills",
+                "workflows",
+                "projects",
+            ];
         }
         else
         {

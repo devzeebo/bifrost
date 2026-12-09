@@ -12,13 +12,15 @@ export type FieldShape =
   | { readonly shape: 'object'; readonly properties: readonly PropertyNode[] }
   | { readonly shape: 'array'; readonly element: TypeNode }
   | { readonly shape: 'nullable'; readonly inner: TypeNode }
+  /** Registered repository picker; form value is the repository UUID string. */
+  | { readonly shape: 'repository' }
   /** Anything that cannot be rendered as fields is edited as raw JSON. */
   | { readonly shape: 'json'; readonly initial: string }
 
 /**
  * Plain nested form data, addressable by TanStack Form paths (`input.address.street`,
  * `input.tags[0]`). By shape:
- * - text / number / json: string
+ * - text / number / json / repository: string (repository is a UUID)
  * - bool: boolean when required; `''`, `'true'` or `'false'` when optional
  * - choice: the option index as a string, or `''`
  * - array: array of values
@@ -82,6 +84,8 @@ export const resolveShape = (type: TypeNode): FieldShape => {
       }
       return { shape: 'json', initial: '' }
     }
+    case 'repository':
+      return { shape: 'repository' }
     case 'record':
     case 'objectKeyword':
     case 'unknown':
@@ -102,6 +106,7 @@ export const defaultValue = (type: TypeNode, optional = false): FormValue => {
   const shape = resolveShape(type)
   switch (shape.shape) {
     case 'text':
+    case 'repository':
       return ''
     case 'bool':
       return optional ? '' : false
@@ -137,6 +142,7 @@ export const isEmptyValue = (type: TypeNode, value: FormValue | undefined): bool
   const shape = resolveShape(type)
   switch (shape.shape) {
     case 'text':
+    case 'repository':
     case 'choice':
     case 'json':
       return asText(value).trim() === ''
@@ -179,6 +185,12 @@ const validateValue = (
         errors[path] = REQUIRED
       } else if (shape.numeric && !Number.isFinite(Number(text))) {
         errors[path] = 'Must be a number'
+      }
+      return
+    }
+    case 'repository': {
+      if (asText(value).trim() === '') {
+        errors[path] = REQUIRED
       }
       return
     }
@@ -240,6 +252,8 @@ const payloadOf = (type: TypeNode, value: FormValue | undefined): unknown => {
   switch (shape.shape) {
     case 'text':
       return shape.numeric ? Number(asText(value)) : asText(value)
+    case 'repository':
+      return asText(value)
     case 'bool':
       return value === true || value === 'true'
     case 'choice':

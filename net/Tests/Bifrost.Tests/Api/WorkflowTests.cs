@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
+using Bifrost.Projects.Contracts;
 using Bifrost.Rpc;
 using Bifrost.Tests.Support;
 using Bifrost.Workflows.Contracts;
@@ -81,6 +82,7 @@ public sealed class RecordingWorkItemBus : IBifrostBus
     readonly ConcurrentDictionary<Guid, CreateWorkItemApi.Command> _ledger = new();
     readonly ConcurrentQueue<object> _trackedCreates = new();
     readonly ConcurrentDictionary<Guid, byte> _trackedIds = new();
+    readonly ConcurrentDictionary<Guid, GetRepositoryApi.Response> _repositories = new();
 
     public IReadOnlyList<CreateWorkItemApi.Command> Created => [.. _created];
 
@@ -103,6 +105,16 @@ public sealed class RecordingWorkItemBus : IBifrostBus
         OnCreateTracked = null;
     }
 
+    public void SeedRepository(Guid id, string url, string defaultBranch = "main") =>
+        _repositories[id] = new GetRepositoryApi.Response
+        {
+            Id = id,
+            Name = url,
+            Url = url,
+            DefaultBranch = defaultBranch,
+            ProjectIds = [],
+        };
+
     public void SeedLedger(CreateWorkItemApi.Command command) => _ledger[command.Id] = command;
 
     public GetWorkItemApi.Response? GetWorkItem(Guid id) =>
@@ -116,6 +128,22 @@ public sealed class RecordingWorkItemBus : IBifrostBus
         CancellationToken cancellationToken = default
     )
     {
+        if (request is GetRepositoryApi.Query getRepository)
+        {
+            if (!_repositories.TryGetValue(getRepository.Id, out var repository))
+            {
+                throw new BusException(
+                    new BusError
+                    {
+                        Code = BusErrorCodes.NotFound,
+                        Message = $"Repository {getRepository.Id} not found.",
+                    }
+                );
+            }
+
+            return Task.FromResult((TResponse)(object)repository);
+        }
+
         if (request is GetWorkItemApi.Query get)
         {
             if (!_ledger.TryGetValue(get.Id, out var existing))

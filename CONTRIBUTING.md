@@ -14,6 +14,8 @@ Thanks for contributing to Bifrost.
 | `net/Domains/Bifrost.Skills` | Skills bounded context — workshop domain. Marten schema `skills` |
 | `net/Domains/Bifrost.Workflows.Contracts` | Workflow API contracts: create/save/get/list with nested nodes |
 | `net/Domains/Bifrost.Workflows` | Workflow bounded context — node graph domain. Marten schema `workflows` (stores each workflow's git source tuple, version history, and published pointer; definitions themselves live in git) |
+| `net/Domains/Bifrost.Projects.Contracts` | Projects API contracts: projects, repositories, and links between them |
+| `net/Domains/Bifrost.Projects` | Projects bounded context — `Project` and `Repository` aggregates (repositories are registered once and linked to many projects; metadata only, no git access). Marten schema `projects` |
 | `net/Infrastructure/Bifrost.Workflows.Git.Abstractions` | Packable `IWorkflowGitProvider` abstraction; implement it to plug in your own git backend (loaded as a plugin, see below) |
 | `net/Infrastructure/Bifrost.Workflows.Git.LibGit2` | Built-in provider (assembly `libgit2`) built on LibGit2Sharp with a local bare-clone cache; shipped in the image as the `libgit2` plugin |
 | `net/Domains/Bifrost.WorkerNode` | Registers itself and heartbeats. Wolverine with a local SQLite outbox, no Postgres or Marten. Sends through `IBifrostBus` |
@@ -31,7 +33,7 @@ Thanks for contributing to Bifrost.
 
 RPC protocol: [docs/rpc.md](docs/rpc.md).
 
-Each context uses its own Marten schema (`work_items`, `orchestrator`, `skills`, `workflows`) in the shared Postgres database. The worker node does not use that database; its durable outbox is a local SQLite file. The Work Item host shares a message bus sidecar over a unix-socket volume. The orchestrator and the worker each have their own sidecar. Compose connects those sidecars to RabbitMQ, which keeps a durable queue per service until the sidecar acks. Host images never reference NetMQ or RabbitMQ.Client. The ZeroMQ sidecar remains in the repo.
+Each context uses its own Marten schema (`work_items`, `orchestrator`, `skills`, `workflows`, `projects`) in the shared Postgres database. The worker node does not use that database; its durable outbox is a local SQLite file. The Work Item host shares a message bus sidecar over a unix-socket volume. The orchestrator and the worker each have their own sidecar. Compose connects those sidecars to RabbitMQ, which keeps a durable queue per service until the sidecar acks. Host images never reference NetMQ or RabbitMQ.Client. The ZeroMQ sidecar remains in the repo.
 
 Domain work is organized by **aggregate root**. How to structure and extend an aggregate is documented in [docs/ddd-aggregate-roots.md](docs/ddd-aggregate-roots.md).
 
@@ -57,7 +59,7 @@ docker compose -f bifrost-server/docker-compose.yml up --build
 
 ### Script-node smoke
 
-Workflow definitions are YAML directories in a git repository (`workflow.yaml`, `nodes/<id>/spec.yaml`, `nodes/<id>/body.mjs`), addressed by a `repository | subpath | ref` tuple that every workflow supplies explicitly (there is no default repository or ref). Every commit that touches the directory is a version; new versions are unpublished until `POST /publish-workflow-version`, and only the published version runs. Commits made outside Bifrost are picked up by `POST /sync-workflow`. Workflows created before this change keep running from the database until `POST /set-workflow-source` points them at a repository directory.
+Workflow definitions are YAML directories in a git repository (`workflow.yaml`, `nodes/<id>/spec.yaml`, `nodes/<id>/body.mjs`), addressed by a `repository | subpath | ref` tuple that every workflow supplies explicitly (there is no default repository or ref). Every commit that touches the directory is a version; new versions are unpublished until `POST /publish-workflow-version`, and only the published version runs. Commits made outside Bifrost are picked up by `POST /sync-workflow`. A workflow source may instead name a repository registered in the Projects domain with `repositoryId` (the `ref` then defaults to that repository's default branch). The URL is resolved and stored when the source is written, so later URL edits in Projects only reach a workflow when its source is set again. Workflows created before this change keep running from the database until `POST /set-workflow-source` points them at a repository directory.
 
 ### Git provider plugins
 

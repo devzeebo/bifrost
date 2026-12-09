@@ -32,6 +32,7 @@ static class TypeFormatter
             ArrayType a => FormatArray(a.Element, style, indent),
             TupleType t => FormatTuple(t.Elements, style, indent),
             RecordType r => FormatRecord(r.Value, style, indent),
+            RepositoryType => "Repository",
             ObjectType o => style == FormatStyle.Minify
                 ? FormatObjectMinify(o)
                 : FormatObjectPretty(o, indent),

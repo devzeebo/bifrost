@@ -40,8 +40,21 @@ export type WorkflowDrawing = {
 /** Where a workflow lives in git: repository | subpath | ref (branch or tag). */
 export type WorkflowSource = {
   readonly repository: string
+  /** The registered repository (Projects) this source was resolved from, or null for a free-form URL. */
+  readonly repositoryId: string | null
   readonly subpath: string
   readonly ref: string
+}
+
+/**
+ * A source as submitted: either a free-form `repository` URL or the id of a registered repository.
+ * With a `repositoryId` the server fills in the URL and, when `ref` is omitted, the default branch.
+ */
+export type WorkflowSourceInput = {
+  readonly repositoryId?: string
+  readonly repository?: string
+  readonly subpath: string
+  readonly ref?: string
 }
 
 export type WorkflowDetail = WorkflowDrawing & {

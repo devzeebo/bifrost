@@ -132,6 +132,8 @@ export const formatType = (
       return formatTuple(type.elements, style, indent)
     case 'record':
       return formatRecord(type.value, style, indent)
+    case 'repository':
+      return 'Repository'
     case 'object':
       return style === 'minify' ? formatObjectMinify(type) : formatObjectPretty(type, indent)
     default: {

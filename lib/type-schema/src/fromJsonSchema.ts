@@ -144,11 +144,43 @@ const objectFromSchema = (schema: Record<string, unknown>): TypeNode => {
     type: jsonSchemaToType((propertiesObj as Record<string, JsonSchema>)[name]!),
   }))
 
+  if (
+    (additional === undefined || additional === false) &&
+    isRepositoryObjectShape(properties, required)
+  ) {
+    return { kind: 'repository' }
+  }
+
   return {
     kind: 'object',
     properties,
     ...(indexSignature === undefined || additional === false ? {} : { indexSignature }),
   }
+}
+
+const repositoryPropertyNames = ['defaultBranch', 'id', 'name', 'url'] as const
+
+const isRepositoryObjectShape = (
+  properties: readonly { readonly name: string; readonly optional: boolean; readonly type: TypeNode }[],
+  required: ReadonlySet<string>,
+): boolean => {
+  if (properties.length !== repositoryPropertyNames.length) {
+    return false
+  }
+  const byName = new Map(properties.map((property) => [property.name, property]))
+  for (const name of repositoryPropertyNames) {
+    const property = byName.get(name)
+    if (
+      property === undefined ||
+      property.optional ||
+      !required.has(name) ||
+      property.type.kind !== 'primitive' ||
+      property.type.name !== 'string'
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 /** Convert a JSON Schema document into a type AST. */

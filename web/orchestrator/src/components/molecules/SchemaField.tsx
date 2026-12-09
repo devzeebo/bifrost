@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { TypeNode } from '@bifrost-ai/type-schema'
+import { useRepositoryLibrary } from '../../projects/useRepositoryLibrary'
 import {
   defaultValue,
   humanizeLabel,
@@ -9,6 +10,7 @@ import {
   type FormValue,
   type LiteralValue,
 } from '../../workItems/inputForm'
+import { RepositorySelect } from './RepositorySelect'
 
 /**
  * The slice of a TanStack Form field these inputs use. Field names are runtime paths derived from
@@ -134,6 +136,22 @@ export const SchemaField = ({
               </label>
             )
           }
+        </form.Field>
+      )
+
+    case 'repository':
+      return (
+        <form.Field name={name}>
+          {(field) => (
+            <RepositorySchemaField
+              label={text}
+              value={asText(field.state.value)}
+              disabled={disabled}
+              onBlur={field.handleBlur}
+              onChange={(repositoryId) => field.handleChange(repositoryId)}
+              error={<FieldError field={field} />}
+            />
+          )}
         </form.Field>
       )
 
@@ -288,4 +306,43 @@ export const SchemaField = ({
         </form.Field>
       )
   }
+}
+
+type RepositorySchemaFieldProps = {
+  readonly label: string
+  readonly value: string
+  readonly disabled: boolean
+  readonly onBlur: () => void
+  readonly onChange: (repositoryId: string) => void
+  readonly error: ReactNode
+}
+
+const RepositorySchemaField = ({
+  label,
+  value,
+  disabled,
+  onBlur,
+  onChange,
+  error,
+}: RepositorySchemaFieldProps) => {
+  const { state } = useRepositoryLibrary()
+  const repositories = state.status === 'ready' ? state.value : []
+
+  return (
+    <div className="flex flex-col gap-1" onBlur={onBlur}>
+      {state.status === 'loading' ? (
+        <p className="text-sm text-muted">Loading repositories…</p>
+      ) : null}
+      {state.status === 'error' ? <p className="text-sm text-signal">{state.message}</p> : null}
+      <RepositorySelect
+        label={label}
+        repositories={repositories}
+        value={value}
+        placeholder="Select repository"
+        disabled={disabled || state.status === 'loading'}
+        onChange={onChange}
+      />
+      {error}
+    </div>
+  )
 }

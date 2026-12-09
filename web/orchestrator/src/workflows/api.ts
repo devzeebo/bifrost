@@ -7,6 +7,7 @@ import type {
   WorkflowNode,
   WorkflowPort,
   WorkflowSource,
+  WorkflowSourceInput,
   WorkflowSummary,
   WorkflowVersionList,
 } from './types'
@@ -79,7 +80,7 @@ export const getWorkflow = async (id: string, ref?: string): Promise<WorkflowDet
 
 export const createWorkflow = async (
   drawing: WorkflowDrawing,
-  source: WorkflowSource,
+  source: WorkflowSourceInput,
 ): Promise<void> => {
   await postEmpty('/create-workflow', { ...serializeDrawing(drawing), source })
 }
@@ -87,7 +88,7 @@ export const createWorkflow = async (
 /** Registers a workflow that already exists in a repository. */
 export const registerWorkflowFromRepository = async (input: {
   readonly id: string
-  readonly source: WorkflowSource
+  readonly source: WorkflowSourceInput
 }): Promise<void> => {
   await postEmpty('/create-workflow', { id: input.id, source: input.source })
 }
@@ -261,6 +262,7 @@ const parseSource = (value: unknown): WorkflowSource => {
   }
   return {
     repository: value['repository'],
+    repositoryId: typeof value['repositoryId'] === 'string' ? value['repositoryId'] : null,
     subpath: typeof value['subpath'] === 'string' ? value['subpath'] : '',
     ref: typeof value['ref'] === 'string' ? value['ref'] : 'main',
   }

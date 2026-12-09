@@ -199,6 +199,8 @@ class Parser {
           this.expectPunct('>')
           return { kind: 'record', value }
         }
+        case 'Repository':
+          return { kind: 'repository' }
         default:
           throw new TypeSchemaParseError(`Unsupported type name '${token.value}'`)
       }

@@ -70,6 +70,8 @@ export const typeToJsonSchema = (type: TypeNode): JsonSchema => {
         type: 'object',
         additionalProperties: typeToJsonSchema(type.value),
       }
+    case 'repository':
+      return repositoryJsonSchema()
     case 'object': {
       const properties: Record<string, JsonSchema> = {}
       const required: string[] = []
@@ -101,6 +103,19 @@ export const typeToJsonSchema = (type: TypeNode): JsonSchema => {
     }
   }
 }
+
+/** Runtime shape of `Repository` after expansion from a stored UUID. */
+export const repositoryJsonSchema = (): JsonSchema => ({
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    name: { type: 'string' },
+    url: { type: 'string' },
+    defaultBranch: { type: 'string' },
+  },
+  required: ['id', 'name', 'url', 'defaultBranch'],
+  additionalProperties: false,
+})
 
 /** Parse a TypeScript type expression and convert it to JSON Schema. */
 export const toJsonSchema = (typescript: string): JsonSchema =>

@@ -50,6 +50,9 @@ async function a_new_workflow_page_with_a_renamed_draft(this: Context) {
         context.created = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
         return new Response(null, { status: 204 })
       }
+      if (url.includes('/list-repositories')) {
+        return jsonResponse({ items: [] })
+      }
       if (url.includes('/get-workflow/') && context.created) {
         return jsonResponse({ ...context.created, version: 1 })
       }

@@ -25,6 +25,7 @@ const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
     path.startsWith('/node_modules/') ||
     path.startsWith('/work-items') ||
     path.startsWith('/workflows') ||
+    path.startsWith('/projects') ||
     path.startsWith('/skills') ||
     path.startsWith('/usage') ||
     /\.\w+$/.test(path)
@@ -106,6 +107,25 @@ export default defineConfig({
           '/set-workflow-source',
         ],
         8083,
+      ),
+      ...pathsTo(
+        [
+          '/create-project',
+          '/rename-project',
+          '/change-project-description',
+          '/archive-project',
+          '/restore-project',
+          '/link-repository',
+          '/unlink-repository',
+          '/get-project',
+          '/list-projects',
+          '/register-repository',
+          '/update-repository',
+          '/remove-repository',
+          '/get-repository',
+          '/list-repositories',
+        ],
+        8084,
       ),
       // Quota needs an auth header inject; keep it explicit on orchestrator.
       '/get-virtual-key-quota': proxyTo(8081, {

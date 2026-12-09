@@ -43,7 +43,7 @@ public class RabbitMqBusOptionsTests
 
         options.Endpoint.ShouldBe("amqp://bifrost:bifrost@rabbitmq:5672/");
         options.Subscribers.ShouldBe(
-            ["work-items", "orchestrator", "worker", "skills", "workflows"]
+            ["work-items", "orchestrator", "worker", "skills", "workflows", "projects"]
         );
         options.NodeId.ShouldBeNull();
 

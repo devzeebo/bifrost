@@ -16,6 +16,8 @@ export type TypeNode =
       readonly indexSignature?: TypeNode
     }
   | { readonly kind: 'record'; readonly value: TypeNode }
+  /** Registered Projects repository; runtime value is `{id,name,url,defaultBranch}`, form/storage is a UUID string. */
+  | { readonly kind: 'repository' }
 
 export type PropertyNode = {
   readonly name: string

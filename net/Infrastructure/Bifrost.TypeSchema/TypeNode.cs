@@ -28,3 +28,9 @@ sealed record ObjectType(
     IReadOnlyList<ObjectProperty> Properties,
     TypeNode? IndexSignature = null
 ) : TypeNode;
+
+/// <summary>
+/// Registered Projects repository. Runtime JSON is
+/// <c>{ id, name, url, defaultBranch }</c>; form/storage is a UUID string.
+/// </summary>
+sealed record RepositoryType : TypeNode;

@@ -1,3 +1,4 @@
+using Bifrost.MessageBus;
 using Bifrost.Workflows.Aggregate;
 using Bifrost.Workflows.Content;
 using Bifrost.Workflows.Contracts;
@@ -13,6 +14,7 @@ public static class SetWorkflowSourceHandler
         SetWorkflowSourceApi.Command command,
         IDocumentSession session,
         WorkflowContentStore store,
+        IBifrostBus bus,
         CancellationToken cancellationToken
     )
     {
@@ -22,7 +24,9 @@ public static class SetWorkflowSourceHandler
             throw new NotFoundException($"Workflow {command.Id} not found.");
         }
 
-        var source = WorkflowContentStore.Normalize(command.Source);
+        var source = WorkflowContentStore.Normalize(
+            await RepositoryReferenceResolver.Resolve(command.Source, bus, cancellationToken)
+        );
         var commits = await store.CommitsSince(source, null, cancellationToken);
         if (commits.Count == 0)
         {

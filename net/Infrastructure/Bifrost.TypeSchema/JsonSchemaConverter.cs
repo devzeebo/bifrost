@@ -29,8 +29,29 @@ static class JsonSchemaConverter
                 ["type"] = "object",
                 ["additionalProperties"] = ToJsonSchema(r.Value),
             },
+            RepositoryType => RepositoryToJsonSchema(),
             ObjectType o => ObjectToJsonSchema(o),
             _ => throw new TypeSchemaException($"Unsupported type node '{type.GetType().Name}'."),
+        };
+
+    static JsonNode RepositoryToJsonSchema() =>
+        new JsonObject
+        {
+            ["type"] = "object",
+            ["properties"] = new JsonObject
+            {
+                ["id"] = new JsonObject { ["type"] = "string" },
+                ["name"] = new JsonObject { ["type"] = "string" },
+                ["url"] = new JsonObject { ["type"] = "string" },
+                ["defaultBranch"] = new JsonObject { ["type"] = "string" },
+            },
+            ["required"] = new JsonArray(
+                JsonValue.Create("id"),
+                JsonValue.Create("name"),
+                JsonValue.Create("url"),
+                JsonValue.Create("defaultBranch")
+            ),
+            ["additionalProperties"] = false,
         };
 
     static JsonNode UnionToJsonSchema(IReadOnlyList<TypeNode> members)
@@ -327,7 +348,41 @@ static class JsonSchemaConverter
             && additionalFlag == false;
         var includeIndex = indexSignature is not null && !additionalIsFalse;
 
+        if ((!hasAdditional || additionalIsFalse) && IsRepositoryObjectShape(properties, required))
+        {
+            return new RepositoryType();
+        }
+
         return new ObjectType(properties, includeIndex ? indexSignature : null);
+    }
+
+    static readonly string[] RepositoryPropertyNames = ["defaultBranch", "id", "name", "url"];
+
+    static bool IsRepositoryObjectShape(
+        IReadOnlyList<ObjectProperty> properties,
+        HashSet<string> required
+    )
+    {
+        if (properties.Count != RepositoryPropertyNames.Length)
+        {
+            return false;
+        }
+
+        var byName = properties.ToDictionary(property => property.Name, StringComparer.Ordinal);
+        foreach (var name in RepositoryPropertyNames)
+        {
+            if (
+                !byName.TryGetValue(name, out var property)
+                || property.Optional
+                || !required.Contains(name)
+                || property.Type is not PrimitiveType { Name: "string" }
+            )
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     static bool IsArrayType(JsonNode? typeNode)

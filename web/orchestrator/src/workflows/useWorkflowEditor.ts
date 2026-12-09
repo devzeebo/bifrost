@@ -9,7 +9,7 @@ import {
 } from './api'
 import { emptyDrawing, isDrawingDirty, snapshotDrawing } from './drawing'
 import { highlightFromRefusal } from './refusalHighlight'
-import type { SaveRefusalHighlight, WorkflowDrawing, WorkflowSource } from './types'
+import type { SaveRefusalHighlight, WorkflowDrawing, WorkflowSourceInput } from './types'
 
 type EditorMode = 'new' | 'existing'
 
@@ -43,7 +43,7 @@ export const useWorkflowEditor = (
   workflowId: string,
   mode: EditorMode,
   /** Where a new workflow is committed; required to create one (there is no default). */
-  createSource: WorkflowSource | null = null,
+  createSource: WorkflowSourceInput | null = null,
 ): { readonly state: LoadState } & EditorControls => {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [baseline, setBaseline] = useState<string | null>(null)

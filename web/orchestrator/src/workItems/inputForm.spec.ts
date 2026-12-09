@@ -123,6 +123,36 @@ describe('inputForm', () => {
       labels_are_spaced_and_capitalized,
     },
   })
+
+  test('Repository fields are pickers that submit a UUID string', {
+    given: {
+      a_repository_object_type,
+      a_selected_repository_id,
+    },
+    when: {
+      the_shape_is_resolved,
+      the_payload_is_built,
+      the_input_is_validated,
+    },
+    then: {
+      the_shape_is_repository,
+      the_payload_is_the_repository_id,
+      there_are_no_errors,
+    },
+  })
+
+  test('Repository fields require a selection', {
+    given: {
+      a_repository_object_type,
+      an_empty_repository_selection,
+    },
+    when: {
+      the_input_is_validated,
+    },
+    then: {
+      the_repository_is_required,
+    },
+  })
 })
 
 type Context = {
@@ -260,4 +290,32 @@ function labels_are_spaced_and_capitalized(this: Context) {
     'Tag 1',
     'Address 2',
   ])
+}
+
+function a_repository_object_type(this: Context) {
+  this.type = parseType('{ repo: Repository }')
+}
+
+function a_selected_repository_id(this: Context) {
+  this.values = { input: { repo: '11111111-1111-1111-1111-111111111111' } }
+}
+
+function an_empty_repository_selection(this: Context) {
+  this.values = { input: { repo: '' } }
+}
+
+function the_shape_is_repository(this: Context) {
+  expect(this.shape).toEqual({
+    shape: 'object',
+    properties: [{ name: 'repo', optional: false, type: { kind: 'repository' } }],
+  })
+  expect(resolveShape(parseType('Repository'))).toEqual({ shape: 'repository' })
+}
+
+function the_payload_is_the_repository_id(this: Context) {
+  expect(this.payload).toEqual({ repo: '11111111-1111-1111-1111-111111111111' })
+}
+
+function the_repository_is_required(this: Context) {
+  expect(this.errors).toEqual({ 'input.repo': 'Required' })
 }

@@ -66,6 +66,16 @@ named "Work item", one output Port named `work item` whose schema is fixed
 (`"object"` — you cannot change it), no input Ports. Its
 `definition.spec.inputSchema` is a TypeScript type that the attached Work Item's
 data must satisfy; the default is `"unknown"` (anything allowed).
+### `Repository` in `inputSchema`
+Use the dialect type **`Repository`** for a registered Projects repository field,
+e.g. `"{ repo: Repository }"` or `"{ repo: Repository | null }"`.
+- Create Work Item shows a repository picker; the submitted / ledger value is the
+  repository **UUID string**.
+- When a run starts (input validation) and when the work-item-input output is
+  sent to downstream nodes, each `Repository` leaf is expanded to
+  `{ id: string; name: string; url: string; defaultBranch: string }`.
+- Scripts should read the expanded object (e.g. `inputs["work item"].repo.url`),
+  not assume a bare UUID at runtime.
 ## Rules save enforces (fail here and your save 400s)
 - `name` is required.
 - Node ids and port ids must be unique across the workflow.

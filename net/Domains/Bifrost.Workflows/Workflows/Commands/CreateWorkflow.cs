@@ -1,3 +1,4 @@
+using Bifrost.MessageBus;
 using Bifrost.Workflows.Aggregate;
 using Bifrost.Workflows.Content;
 using Bifrost.Workflows.Contracts;
@@ -15,9 +16,19 @@ public static class CreateWorkflowHandler
         CreateWorkflowApi.Command command,
         IDocumentSession session,
         WorkflowContentStore store,
+        IBifrostBus bus,
         CancellationToken cancellationToken
     )
     {
+        command = command with
+        {
+            Source = await RepositoryReferenceResolver.Resolve(
+                command.Source,
+                bus,
+                cancellationToken
+            ),
+        };
+
         if (await session.LoadAsync<WorkflowView.Model>(command.Id, cancellationToken) is not null)
         {
             throw new CommandValidationException($"Workflow {command.Id} already exists.");

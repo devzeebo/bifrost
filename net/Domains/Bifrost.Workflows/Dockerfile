@@ -1,6 +1,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY net/Domains/Bifrost.Workflows.Contracts net/Domains/Bifrost.Workflows.Contracts
+COPY net/Domains/Bifrost.Projects.Contracts net/Domains/Bifrost.Projects.Contracts
 COPY net/Domains/Bifrost.WorkItems.Contracts net/Domains/Bifrost.WorkItems.Contracts
 COPY net/Domains/Bifrost.Orchestrator.Contracts net/Domains/Bifrost.Orchestrator.Contracts
 COPY net/Infrastructure/Bifrost.Configuration net/Infrastructure/Bifrost.Configuration

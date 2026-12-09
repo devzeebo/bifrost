@@ -1,0 +1,27 @@
+{
+  "typescript": "Repository",
+  "jsonSchema": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "url": {
+        "type": "string"
+      },
+      "defaultBranch": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "name",
+      "url",
+      "defaultBranch"
+    ],
+    "additionalProperties": false
+  }
+}

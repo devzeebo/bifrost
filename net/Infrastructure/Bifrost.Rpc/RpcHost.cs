@@ -287,12 +287,26 @@ public sealed class RpcHost : IRpcHost, IRpcEndpoint
             var connection = new InstanceConnection(ready.InstanceId, session, stream);
             if (!_connections.TryAdd(ready.InstanceId, connection))
             {
-                _logger.LogWarning(
-                    "Duplicate connection for RPC instance {InstanceId}; closing new one",
-                    ready.InstanceId
-                );
-                await connection.DisposeAsync().ConfigureAwait(false);
-                return;
+                // Bus sidecars reconnect after restart; replace the stale session instead of
+                // keeping a dead pipe and rejecting the live peer.
+                if (_connections.TryRemove(ready.InstanceId, out var previous))
+                {
+                    _logger.LogWarning(
+                        "Replacing RPC connection for instance {InstanceId}",
+                        ready.InstanceId
+                    );
+                    await previous.DisposeAsync().ConfigureAwait(false);
+                }
+
+                if (!_connections.TryAdd(ready.InstanceId, connection))
+                {
+                    _logger.LogWarning(
+                        "Discarding raced RPC connection for instance {InstanceId}",
+                        ready.InstanceId
+                    );
+                    await connection.DisposeAsync().ConfigureAwait(false);
+                    return;
+                }
             }
 
             _logger.LogInformation("RPC instance {InstanceId} connected", ready.InstanceId);

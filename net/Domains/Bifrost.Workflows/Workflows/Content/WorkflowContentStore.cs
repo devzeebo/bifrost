@@ -35,6 +35,7 @@ public sealed class WorkflowContentStore(
         return new WorkflowSourceRef
         {
             Repository = normalized.Repository,
+            RepositoryId = source.RepositoryId,
             Subpath = normalized.Subpath,
             Ref = normalized.Ref,
         };

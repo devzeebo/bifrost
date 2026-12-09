@@ -227,6 +227,7 @@ static class TypeParser
                     "null" => new NullType(),
                     "Array" => ParseArrayGeneric(),
                     "Record" => ParseRecordGeneric(),
+                    "Repository" => new RepositoryType(),
                     _ => throw new TypeSchemaException($"Unsupported type name '{ident.Value}'"),
                 };
             }
