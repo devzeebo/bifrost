@@ -66,8 +66,43 @@ public static class WorkItemInputDefaults
             StringComparison.Ordinal
         );
 
-    public static JsonObject AttachmentMetadata(Guid workflowId) =>
-        new() { [MetadataWorkflowIdKey] = workflowId.ToString() };
+    public static JsonObject AttachmentMetadata(Guid workflowId, string? workspace = null)
+    {
+        var metadata = new JsonObject { [MetadataWorkflowIdKey] = workflowId.ToString() };
+        if (!string.IsNullOrWhiteSpace(workspace))
+        {
+            metadata[MetadataWorkspaceKey] = workspace.Trim();
+        }
+
+        return metadata;
+    }
+
+    public static bool TryReadWorkspace(JsonObject? metadata, out string workspace)
+    {
+        workspace = "";
+        if (
+            metadata is null
+            || !metadata.TryGetPropertyValue(MetadataWorkspaceKey, out var node)
+            || node is null
+        )
+        {
+            return false;
+        }
+
+        if (node.GetValueKind() == System.Text.Json.JsonValueKind.String)
+        {
+            var raw = node.GetValue<string>().Trim();
+            if (raw.Length == 0)
+            {
+                return false;
+            }
+
+            workspace = raw;
+            return true;
+        }
+
+        return false;
+    }
 
     public static bool TryReadAttachedWorkflowId(JsonObject? metadata, out Guid workflowId)
     {

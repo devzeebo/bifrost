@@ -11,6 +11,52 @@ public static class CreateAttachedWorkItemApi
         public required Guid WorkItemId { get; init; }
         public required Guid WorkflowId { get; init; }
         public required JsonNode Data { get; init; }
+
+        /// <summary>
+        /// Optional relative workspace folder under the worker workspaces root.
+        /// When set, this run reuses that folder (e.g. after Git Clone and Branch)
+        /// instead of minting a new empty workspace.
+        /// </summary>
+        public string? Workspace
+        {
+            get;
+            init
+            {
+                if (value is null)
+                {
+                    field = null;
+                    return;
+                }
+
+                var trimmed = value.Trim();
+                if (trimmed.Length == 0)
+                {
+                    field = null;
+                    return;
+                }
+
+                if (System.IO.Path.IsPathRooted(trimmed))
+                {
+                    throw new ContractValidationException(
+                        "Workspace must be a relative path under the workspaces root."
+                    );
+                }
+
+                var segments = trimmed.Split(
+                    ['/', '\\'],
+                    StringSplitOptions.RemoveEmptyEntries
+                );
+                if (segments.Length == 0 || segments.Any(s => s is "." or ".."))
+                {
+                    throw new ContractValidationException(
+                        $"Workspace '{trimmed}' is not a safe relative path."
+                    );
+                }
+
+                field = string.Join('/', segments);
+            }
+        }
+
         public required string Status
         {
             get;
