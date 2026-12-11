@@ -2,6 +2,7 @@
 #pragma warning disable
 using Bifrost.MessageBus;
 using Bifrost.Workflows.Content;
+using Bifrost.Workflows.Execution;
 using Wolverine.Marten.Publishing;
 
 namespace Internal.Generated.WolverineHandlers
@@ -12,36 +13,58 @@ namespace Internal.Generated.WolverineHandlers
     {
         private readonly Bifrost.MessageBus.IBifrostBus _bifrostBus;
         private readonly Bifrost.Workflows.Content.WorkflowResolver _workflowResolver;
+        private readonly Bifrost.Workflows.Execution.IGateScriptRunner _gateScriptRunner;
+        private readonly Bifrost.Workflows.Execution.IAdvanceScheduler _advanceScheduler;
         private readonly Wolverine.Marten.Publishing.OutboxedSessionFactory _outboxedSessionFactory;
 
-        public AdvanceWorkflowExecutionHandler391682344(Bifrost.MessageBus.IBifrostBus bifrostBus, Bifrost.Workflows.Content.WorkflowResolver workflowResolver, Wolverine.Marten.Publishing.OutboxedSessionFactory outboxedSessionFactory)
+        public AdvanceWorkflowExecutionHandler391682344(
+            Bifrost.MessageBus.IBifrostBus bifrostBus,
+            Bifrost.Workflows.Content.WorkflowResolver workflowResolver,
+            Bifrost.Workflows.Execution.IGateScriptRunner gateScriptRunner,
+            Bifrost.Workflows.Execution.IAdvanceScheduler advanceScheduler,
+            Wolverine.Marten.Publishing.OutboxedSessionFactory outboxedSessionFactory
+        )
         {
             _bifrostBus = bifrostBus;
             _workflowResolver = workflowResolver;
+            _gateScriptRunner = gateScriptRunner;
+            _advanceScheduler = advanceScheduler;
             _outboxedSessionFactory = outboxedSessionFactory;
         }
 
-
-
-        public override async System.Threading.Tasks.Task HandleAsync(Wolverine.Runtime.MessageContext context, System.Threading.CancellationToken cancellation)
+        public override async System.Threading.Tasks.Task HandleAsync(
+            Wolverine.Runtime.MessageContext context,
+            System.Threading.CancellationToken cancellation
+        )
         {
             // Building the Marten session
             await using var documentSession = _outboxedSessionFactory.OpenSession(context);
             // The actual message body
-            var advanceWorkflowExecution = (Bifrost.Workflows.Execution.AdvanceWorkflowExecution)context.Envelope.Message;
+            var advanceWorkflowExecution = (Bifrost.Workflows.Execution.AdvanceWorkflowExecution)
+                context.Envelope.Message;
 
-            System.Diagnostics.Activity.Current?.SetTag("message.handler", "Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler");
-            System.Diagnostics.Activity.Current?.SetTag("handler.type", "Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler");
-            
+            System.Diagnostics.Activity.Current?.SetTag(
+                "message.handler",
+                "Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler"
+            );
+            System.Diagnostics.Activity.Current?.SetTag(
+                "handler.type",
+                "Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler"
+            );
+
             // The actual message execution
-            await Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler.Handle(advanceWorkflowExecution, ((Marten.IQuerySession)documentSession), _workflowResolver, _bifrostBus).ConfigureAwait(false);
-
+            await Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler
+                .Handle(
+                    advanceWorkflowExecution,
+                    ((Marten.IQuerySession)documentSession),
+                    _workflowResolver,
+                    _bifrostBus,
+                    _gateScriptRunner,
+                    _advanceScheduler
+                )
+                .ConfigureAwait(false);
         }
-
     }
 
     // END: AdvanceWorkflowExecutionHandler391682344
-    
-    
 }
-

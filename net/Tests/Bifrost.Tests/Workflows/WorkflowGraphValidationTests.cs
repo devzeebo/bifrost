@@ -161,4 +161,260 @@ public class WorkflowGraphValidationTests
         );
         result.Nodes.ShouldContain(n => n.Id == node.Id);
     }
+
+    [Fact]
+    public void rejects_cycles_without_retry()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var aIn = Guid.NewGuid();
+        var aLoopIn = Guid.NewGuid();
+        var aOut = Guid.NewGuid();
+        var bIn = Guid.NewGuid();
+        var bOut = Guid.NewGuid();
+        var a = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "a",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = aIn,
+                    Name = "in",
+                    Schema = "unknown",
+                },
+                new WorkflowPort
+                {
+                    Id = aLoopIn,
+                    Name = "loop",
+                    Schema = "unknown",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = aOut,
+                    Name = "out",
+                    Schema = "unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Script,
+                Spec = new JsonObject
+                {
+                    ["image"] = "bifrost/node",
+                    ["body"] = "export default async () => ({})",
+                },
+            },
+        };
+        var b = ScriptNode("b", bIn, bOut);
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate(
+                "cycle",
+                [input, a, b],
+                [
+                    Conn(input.Outputs[0].Id, aIn),
+                    Conn(aOut, bIn),
+                    Conn(bOut, aLoopIn),
+                ]
+            )
+        );
+        ex.Message.ShouldContain("cycle");
+        ex.Message.ShouldContain("retry");
+    }
+
+    [Fact]
+    public void allows_cycles_that_pass_through_retry()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var retry = RetryNode();
+        var planIn = Guid.NewGuid();
+        var planOut = Guid.NewGuid();
+        var gateIn = Guid.NewGuid();
+        var gateApprove = Guid.NewGuid();
+        var gateRework = Guid.NewGuid();
+        var plan = ScriptNode("plan", planIn, planOut);
+        var gate = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "gate",
+            Position = new NodePosition { X = 400, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = gateIn,
+                    Name = "in",
+                    Schema = "unknown",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = gateApprove,
+                    Name = "approved",
+                    Schema = "unknown",
+                },
+                new WorkflowPort
+                {
+                    Id = gateRework,
+                    Name = "rework",
+                    Schema = "unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Gate,
+                Spec = new JsonObject
+                {
+                    ["body"] = "export async function handler() { return { ready: true }; }",
+                },
+            },
+        };
+
+        var result = WorkflowGraphValidation.Validate(
+            "loop",
+            [input, retry, plan, gate],
+            [
+                Conn(input.Outputs[0].Id, retry.Inputs.Single(p => p.Name == "input").Id),
+                Conn(gateRework, retry.Inputs.Single(p => p.Name == "retry").Id),
+                Conn(retry.Outputs[0].Id, planIn),
+                Conn(planOut, gateIn),
+            ]
+        );
+
+        result.Nodes.Single(n => n.Id == gate.Id).Inputs.Count.ShouldBe(2);
+        result.Nodes.ShouldContain(n => InlineNodeDefaults.IsRetry(n));
+    }
+
+    [Fact]
+    public void retry_requires_max_retries()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var retry = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "retry",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "input",
+                    Schema = "unknown",
+                },
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "retry",
+                    Schema = "unknown",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "out",
+                    Schema = "unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Retry,
+                Spec = new JsonObject(),
+            },
+        };
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate("bad-retry", [input, retry])
+        );
+        ex.Message.ShouldContain("maxRetries");
+    }
+
+    static WorkflowNode ScriptNode(string name, Guid inputId, Guid outputId) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            Name = name,
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = inputId,
+                    Name = "in",
+                    Schema = "unknown",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = outputId,
+                    Name = "out",
+                    Schema = "unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Script,
+                Spec = new JsonObject
+                {
+                    ["image"] = "bifrost/node",
+                    ["body"] = "export default async () => ({})",
+                },
+            },
+        };
+
+    static WorkflowNode RetryNode() =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            Name = "retry",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "input",
+                    Schema = "unknown",
+                },
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "retry",
+                    Schema = "unknown",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "out",
+                    Schema = "unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Retry,
+                Spec = new JsonObject { ["maxRetries"] = 3 },
+            },
+        };
+
+    static WorkflowConnection Conn(Guid outputPortId, Guid inputPortId) =>
+        new()
+        {
+            Id = Guid.NewGuid(),
+            OutputPortId = outputPortId,
+            InputPortId = inputPortId,
+        };
 }

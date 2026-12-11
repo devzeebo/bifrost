@@ -72,8 +72,8 @@ public static class WorkflowGraphNavigation
     }
 
     /// <summary>
-    /// Ready runnable nodes (not work-item-input) whose every inbound connection is satisfied,
-    /// excluding nodes already issued. Ordered by snapshot node order.
+    /// Ready worker-scheduled nodes whose every inbound connection is satisfied,
+    /// excluding nodes already issued for the current generation. Ordered by snapshot node order.
     /// </summary>
     public static IReadOnlyList<WorkflowNode> ReadyNodes(
         WorkflowSnapshot snapshot,
@@ -85,26 +85,133 @@ public static class WorkflowGraphNavigation
 
         foreach (var node in snapshot.Nodes)
         {
-            if (WorkItemInputDefaults.IsWorkItemInput(node) || issuedNodeIds.Contains(node.Id))
+            if (
+                !InlineNodeDefaults.IsWorkerScheduled(node)
+                || issuedNodeIds.Contains(node.Id)
+            )
             {
                 continue;
             }
 
-            var inbound = snapshot
-                .Connections.Where(c => node.Inputs.Any(p => p.Id == c.InputPortId))
-                .ToList();
-            if (inbound.Count == 0)
-            {
-                continue;
-            }
-
-            if (inbound.All(c => concludedOutputsByPortId.ContainsKey(c.OutputPortId)))
+            if (InboundSatisfied(snapshot, node, concludedOutputsByPortId))
             {
                 ready.Add(node);
             }
         }
 
         return ready;
+    }
+
+    /// <summary>
+    /// Ready inline (gate/retry) nodes whose required inbound connections are satisfied.
+    /// </summary>
+    public static IReadOnlyList<WorkflowNode> ReadyInlineNodes(
+        WorkflowSnapshot snapshot,
+        IReadOnlyDictionary<Guid, JsonNode?> concludedOutputsByPortId,
+        IReadOnlySet<Guid> alreadyConcludedInlineNodeIds
+    )
+    {
+        var ready = new List<WorkflowNode>();
+
+        foreach (var node in snapshot.Nodes)
+        {
+            if (!InlineNodeDefaults.IsInline(node) || alreadyConcludedInlineNodeIds.Contains(node.Id))
+            {
+                continue;
+            }
+
+            if (InlineNodeDefaults.IsRetry(node))
+            {
+                if (RetryInboundReady(snapshot, node, concludedOutputsByPortId))
+                {
+                    ready.Add(node);
+                }
+
+                continue;
+            }
+
+            // Gate: every *connected* input must be satisfied; spare unbound inputs are ignored.
+            var connected = snapshot
+                .Connections.Where(c => node.Inputs.Any(p => p.Id == c.InputPortId))
+                .ToList();
+            if (connected.Count == 0)
+            {
+                continue;
+            }
+
+            if (connected.All(c => concludedOutputsByPortId.ContainsKey(c.OutputPortId)))
+            {
+                ready.Add(node);
+            }
+        }
+
+        return ready;
+    }
+
+    public static bool InboundSatisfied(
+        WorkflowSnapshot snapshot,
+        WorkflowNode node,
+        IReadOnlyDictionary<Guid, JsonNode?> concludedOutputsByPortId
+    )
+    {
+        var inbound = snapshot
+            .Connections.Where(c => node.Inputs.Any(p => p.Id == c.InputPortId))
+            .ToList();
+        if (inbound.Count == 0)
+        {
+            return false;
+        }
+
+        return inbound.All(c => concludedOutputsByPortId.ContainsKey(c.OutputPortId));
+    }
+
+    /// <summary>
+    /// Retry is ready when the primary <c>input</c> feeder has concluded, or when the
+    /// <c>retry</c> feeder has concluded (rework path).
+    /// </summary>
+    public static bool RetryInboundReady(
+        WorkflowSnapshot snapshot,
+        WorkflowNode node,
+        IReadOnlyDictionary<Guid, JsonNode?> concludedOutputsByPortId
+    )
+    {
+        var inputPort = node.Inputs.FirstOrDefault(p =>
+            p.Name == InlineNodeDefaults.RetryInputPortName
+        );
+        var retryPort = node.Inputs.FirstOrDefault(p =>
+            p.Name == InlineNodeDefaults.RetryRetryPortName
+        );
+        if (inputPort is null || retryPort is null)
+        {
+            return false;
+        }
+
+        var inputFeeder = snapshot.Connections.FirstOrDefault(c => c.InputPortId == inputPort.Id);
+        var retryFeeder = snapshot.Connections.FirstOrDefault(c => c.InputPortId == retryPort.Id);
+
+        var inputReady =
+            inputFeeder is not null
+            && concludedOutputsByPortId.ContainsKey(inputFeeder.OutputPortId);
+        var retryReady =
+            retryFeeder is not null
+            && concludedOutputsByPortId.ContainsKey(retryFeeder.OutputPortId);
+
+        return inputReady || retryReady;
+    }
+
+    public static int ReadGeneration(JsonObject? metadata)
+    {
+        if (
+            metadata is null
+            || !metadata.TryGetPropertyValue(InlineNodeDefaults.MetadataGenerationKey, out var raw)
+            || raw is null
+            || raw.GetValueKind() != System.Text.Json.JsonValueKind.Number
+        )
+        {
+            return 0;
+        }
+
+        return raw.GetValue<int>();
     }
 
     public static JsonObject BuildIssuedInputs(

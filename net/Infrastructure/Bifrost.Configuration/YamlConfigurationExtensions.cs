@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using YamlDotNet.RepresentationModel;
 
-namespace Bifrost.Workflows.Plugins;
+namespace Bifrost.Configuration;
 
 public static class YamlConfigurationExtensions
 {

@@ -95,6 +95,15 @@ public static class WorkflowGraphValidation
                     portIds
                 );
             }
+            else if (style.Value == DefinitionStyle.Retry)
+            {
+                (normalizedInputs, normalizedOutputs) = NormalizeRetryPorts(
+                    node,
+                    inputPorts,
+                    outputPorts,
+                    portIds
+                );
+            }
             else
             {
                 normalizedInputs = NormalizePorts(
@@ -110,6 +119,13 @@ public static class WorkflowGraphValidation
                     outputPorts,
                     portIds,
                     role: "output"
+                );
+            }
+
+            if (style.Value == DefinitionStyle.Gate && normalizedInputs.Count == 0)
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' gate must have at least one input port."
                 );
             }
 
@@ -143,10 +159,23 @@ public static class WorkflowGraphValidation
             );
         }
 
+        var retryNodeIds = normalizedNodes
+            .Where(InlineNodeDefaults.IsRetry)
+            .Select(n => n.Id)
+            .ToHashSet();
+
         var normalizedConnections = ValidateConnections(
             connections,
             inputPorts,
-            outputPorts
+            outputPorts,
+            retryNodeIds
+        );
+
+        normalizedNodes = EnsureGateSpareInputs(
+            normalizedNodes,
+            normalizedConnections,
+            inputPorts,
+            portIds
         );
 
         return new Result(normalizedNodes, normalizedConnections);
@@ -231,6 +260,16 @@ public static class WorkflowGraphValidation
             return NormalizeHarnessSkills(node, spec?.DeepClone());
         }
 
+        if (style.Value == DefinitionStyle.Gate)
+        {
+            return NormalizeGateSpec(node, spec);
+        }
+
+        if (style.Value == DefinitionStyle.Retry)
+        {
+            return NormalizeRetrySpec(node, spec);
+        }
+
         if (style.Value != DefinitionStyle.Script)
         {
             return spec?.DeepClone();
@@ -287,6 +326,77 @@ public static class WorkflowGraphValidation
         // Only harness nodes use skills; drop any carried over from older drafts.
         normalized.Remove("skills");
         return normalized;
+    }
+
+    static JsonNode NormalizeGateSpec(WorkflowNode node, JsonNode? spec)
+    {
+        if (spec is not JsonObject gateSpec)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' gate definition requires a spec object with 'body'."
+            );
+        }
+
+        if (
+            !gateSpec.TryGetPropertyValue("body", out var bodyNode)
+            || bodyNode is null
+            || bodyNode.GetValueKind() != JsonValueKind.String
+        )
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' gate definition requires a string 'body'."
+            );
+        }
+
+        var body = bodyNode.GetValue<string>();
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' gate definition requires a non-empty 'body'."
+            );
+        }
+
+        return new JsonObject { ["body"] = body };
+    }
+
+    static JsonNode NormalizeRetrySpec(WorkflowNode node, JsonNode? spec)
+    {
+        if (spec is not JsonObject retrySpec)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry definition requires a spec object with '{InlineNodeDefaults.MaxRetriesKey}'."
+            );
+        }
+
+        if (
+            !retrySpec.TryGetPropertyValue(InlineNodeDefaults.MaxRetriesKey, out var maxNode)
+            || maxNode is null
+            || maxNode.GetValueKind() != JsonValueKind.Number
+        )
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry definition requires a positive integer '{InlineNodeDefaults.MaxRetriesKey}'."
+            );
+        }
+
+        int maxRetries;
+        try
+        {
+            maxRetries = maxNode.GetValue<int>();
+        }
+        catch (InvalidOperationException)
+        {
+            maxRetries = checked((int)maxNode.GetValue<long>());
+        }
+
+        if (maxRetries < 1)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry '{InlineNodeDefaults.MaxRetriesKey}' must be at least 1."
+            );
+        }
+
+        return new JsonObject { [InlineNodeDefaults.MaxRetriesKey] = maxRetries };
     }
 
     static JsonNode? NormalizeHarnessSkills(WorkflowNode node, JsonNode? spec)
@@ -466,10 +576,121 @@ public static class WorkflowGraphValidation
         return normalized;
     }
 
+    static (
+        IReadOnlyList<WorkflowPort> Inputs,
+        IReadOnlyList<WorkflowPort> Outputs
+    ) NormalizeRetryPorts(
+        WorkflowNode node,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> inputPorts,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> outputPorts,
+        HashSet<Guid> portIds
+    )
+    {
+        var inputs = NormalizePorts(node, node.Inputs, inputPorts, portIds, role: "input");
+        var outputs = NormalizePorts(node, node.Outputs, outputPorts, portIds, role: "output");
+
+        if (inputs.Count != 2)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry must have exactly two input ports named '{InlineNodeDefaults.RetryInputPortName}' and '{InlineNodeDefaults.RetryRetryPortName}'."
+            );
+        }
+
+        var names = inputs.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+        if (
+            !names.Contains(InlineNodeDefaults.RetryInputPortName)
+            || !names.Contains(InlineNodeDefaults.RetryRetryPortName)
+        )
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry input ports must be named '{InlineNodeDefaults.RetryInputPortName}' and '{InlineNodeDefaults.RetryRetryPortName}'."
+            );
+        }
+
+        if (outputs.Count != 1)
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' retry must have exactly one output port."
+            );
+        }
+
+        // Display order: retry first, then the initial input feeder.
+        var orderedInputs = new[]
+        {
+            inputs.Single(p => p.Name == InlineNodeDefaults.RetryRetryPortName),
+            inputs.Single(p => p.Name == InlineNodeDefaults.RetryInputPortName),
+        };
+
+        return (orderedInputs, outputs);
+    }
+
+    static List<WorkflowNode> EnsureGateSpareInputs(
+        List<WorkflowNode> nodes,
+        IReadOnlyList<WorkflowConnection> connections,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> inputPorts,
+        HashSet<Guid> portIds
+    )
+    {
+        var connectedInputs = connections.Select(c => c.InputPortId).ToHashSet();
+        var result = new List<WorkflowNode>(nodes.Count);
+
+        foreach (var node in nodes)
+        {
+            if (!InlineNodeDefaults.IsGate(node))
+            {
+                result.Add(node);
+                continue;
+            }
+
+            var hasSpare = node.Inputs.Any(port => !connectedInputs.Contains(port.Id));
+            if (hasSpare)
+            {
+                result.Add(node);
+                continue;
+            }
+
+            var spareId = Guid.NewGuid();
+            while (!portIds.Add(spareId))
+            {
+                spareId = Guid.NewGuid();
+            }
+
+            var spareName = NextUniquePortName("in", node.Inputs.Select(p => p.Name));
+            var spare = new WorkflowPort
+            {
+                Id = spareId,
+                Name = spareName,
+                Schema = "unknown",
+            };
+            inputPorts[spare.Id] = (node, spare);
+            result.Add(node with { Inputs = [.. node.Inputs, spare] });
+        }
+
+        return result;
+    }
+
+    static string NextUniquePortName(string baseName, IEnumerable<string> existing)
+    {
+        var taken = new HashSet<string>(existing, StringComparer.Ordinal);
+        if (!taken.Contains(baseName))
+        {
+            return baseName;
+        }
+
+        var n = 2;
+        while (taken.Contains($"{baseName}{n}"))
+        {
+            n++;
+        }
+
+        return $"{baseName}{n}";
+    }
+
     static IReadOnlyList<WorkflowConnection> ValidateConnections(
         IReadOnlyList<WorkflowConnection> connections,
         Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> inputPorts,
-        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> outputPorts
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> outputPorts,
+        IReadOnlySet<Guid> retryNodeIds
     )
     {
         var connectionIds = new HashSet<Guid>();
@@ -550,7 +771,7 @@ public static class WorkflowGraphValidation
             normalized.Add(connection);
         }
 
-        RejectCycles(adjacency);
+        RejectCyclesUnlessThroughRetry(adjacency, retryNodeIds);
         return normalized;
     }
 
@@ -573,7 +794,10 @@ public static class WorkflowGraphValidation
         return $"Connection '{connectionId}' {expectedKind} port '{portId}' is not an {expectedKind} of a node in this workflow.";
     }
 
-    static void RejectCycles(Dictionary<Guid, List<Guid>> adjacency)
+    static void RejectCyclesUnlessThroughRetry(
+        Dictionary<Guid, List<Guid>> adjacency,
+        IReadOnlySet<Guid> retryNodeIds
+    )
     {
         var visiting = new HashSet<Guid>();
         var visited = new HashSet<Guid>();
@@ -581,19 +805,30 @@ public static class WorkflowGraphValidation
 
         foreach (var nodeId in adjacency.Keys)
         {
-            if (TryFindCycle(nodeId, adjacency, visiting, visited, stack, out var cycle))
+            if (
+                TryFindIllegalCycle(
+                    nodeId,
+                    adjacency,
+                    retryNodeIds,
+                    visiting,
+                    visited,
+                    stack,
+                    out var cycle
+                )
+            )
             {
                 var chain = string.Join(" -> ", cycle.Select(id => $"'{id}'"));
                 throw new CommandValidationException(
-                    $"Workflow connections form a cycle involving nodes {chain}; cycles are rejected at save."
+                    $"Workflow connections form a cycle involving nodes {chain}; cycles are rejected at save unless they pass through a retry node."
                 );
             }
         }
     }
 
-    static bool TryFindCycle(
+    static bool TryFindIllegalCycle(
         Guid nodeId,
         Dictionary<Guid, List<Guid>> adjacency,
+        IReadOnlySet<Guid> retryNodeIds,
         HashSet<Guid> visiting,
         HashSet<Guid> visited,
         List<Guid> stack,
@@ -607,20 +842,31 @@ public static class WorkflowGraphValidation
             return false;
         }
 
-        if (!visiting.Add(nodeId))
+        if (visiting.Contains(nodeId))
         {
             var start = stack.IndexOf(nodeId);
             cycle = [.. stack.Skip(start), nodeId];
-            return true;
+            return !cycle.Any(retryNodeIds.Contains);
         }
 
+        visiting.Add(nodeId);
         stack.Add(nodeId);
 
         if (adjacency.TryGetValue(nodeId, out var targets))
         {
             foreach (var target in targets)
             {
-                if (TryFindCycle(target, adjacency, visiting, visited, stack, out cycle))
+                if (
+                    TryFindIllegalCycle(
+                        target,
+                        adjacency,
+                        retryNodeIds,
+                        visiting,
+                        visited,
+                        stack,
+                        out cycle
+                    )
+                )
                 {
                     return true;
                 }

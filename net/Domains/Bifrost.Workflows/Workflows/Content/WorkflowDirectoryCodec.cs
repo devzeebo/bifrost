@@ -144,7 +144,10 @@ public static class WorkflowDirectoryCodec
     {
         var value = spec.DeepClone();
         if (
-            style == DefinitionStyle.Script
+            (
+                style == DefinitionStyle.Script
+                || style == DefinitionStyle.Gate
+            )
             && value is JsonObject script
             && script.TryGetPropertyValue("body", out var body)
             && body is JsonValue bodyValue

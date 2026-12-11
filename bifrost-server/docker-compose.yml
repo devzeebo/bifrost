@@ -110,7 +110,7 @@ services:
       Bifrost__Harness__Executable: node
       Bifrost__Harness__Arguments__0: /opt/bifrost/run-harness.mjs
       Bifrost__Harness__Identity: bifrost-harness
-      Bifrost__Harness__ExecutionTimeout: "01:00:00"
+      Bifrost__Harness__ExecutionTimeout: "00:02:00"
       Bifrost__Harness__Environment__BIFROST_HARNESS_MODE: ${BIFROST_HARNESS_MODE:-passthrough}
       Bifrost__Harness__Environment__BIFROST_AGENT_ROOT: /opt/bifrost/agent
       Bifrost__Harness__Environment__OPENAI_API_KEY: ${BIFROST_AI_API_KEY:-}
@@ -124,6 +124,9 @@ services:
       - worker_outbox:/var/lib/bifrost
       - /var/run/docker.sock:/var/run/docker.sock
       - ${BIFROST_WORKSPACES_HOST_PATH:-../.bifrost-workspaces}:/workspaces
+      # Same absolute path as Bifrost.Docker.Ssh.HostDirectory in config/worker-node.yaml
+      - /home/devzeebo/.ssh:/home/devzeebo/.ssh:ro
+      - ./config/worker-node.yaml:/etc/bifrost/config.yaml:ro
     depends_on:
       - worker-bus
 
@@ -191,10 +194,14 @@ services:
       ConnectionStrings__Marten: Host=postgres;Port=5432;Database=bifrost;Username=bifrost;Password=bifrost
       Bifrost__BusSocket: /run/bifrost/bus.sock
       ASPNETCORE_URLS: http://+:8080
-      # The local workflow repository is bind-mounted from the host; tell git it is trusted.
-      GIT_CONFIG_COUNT: "1"
+      # Local workflow repos are bind-mounted under .workflows; tell git they are trusted.
+      # Also ensure /var/lib/bifrost/gitconfig (workflows_git volume) lists each path —
+      # libgit2 reads that file; GIT_CONFIG_* alone is not enough.
+      GIT_CONFIG_COUNT: "2"
       GIT_CONFIG_KEY_0: "safe.directory"
       GIT_CONFIG_VALUE_0: "/var/lib/bifrost/.workflows/git-clone-branch"
+      GIT_CONFIG_KEY_1: "safe.directory"
+      GIT_CONFIG_VALUE_1: "/var/lib/bifrost/.workflows/plan-gate-implement"
       GIT_CONFIG_GLOBAL: "/var/lib/bifrost/gitconfig"
       HOME: "/var/lib/bifrost"
     ports:

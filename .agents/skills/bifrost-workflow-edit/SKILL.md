@@ -54,7 +54,8 @@ WorkflowNode:
   "definition": { "style": "script", "spec": { ... } }   // or null
 }
 ```
-- `definition.style` is one of: `"harness"`, `"script"`, `"work-item-input"`.
+- `definition.style` is one of: `"harness"`, `"script"`, `"work-item-input"`,
+  `"gate"`, `"retry"`.
 - `schema` on every Port is a **TypeScript type expression string** (source of
   truth). Stored **minified** (e.g. `"{title:string;count?:number}"`,
   `"string|null"`); authors may send spaced/pretty forms — the server minifies
@@ -76,16 +77,40 @@ e.g. `"{ repo: Repository }"` or `"{ repo: Repository | null }"`.
   `{ id: string; name: string; url: string; defaultBranch: string }`.
 - Scripts should read the expanded object (e.g. `inputs["work item"].repo.url`),
   not assume a bare UUID at runtime.
+### Inline nodes: `gate` and `retry`
+These are **not** drafted onto workers. The workflows advance path evaluates them.
+
+**`retry`** — coalesce join for rework loops:
+- Spec: `{ "maxRetries": <positive int> }`
+- Fixed ports: inputs `retry` then `input`, one output (usually `out`)
+- Output value is `retry ?? input`. Each time the `retry` feeder concludes counts
+  as an attempt; exceeding `maxRetries` fails the root.
+- Cycles are allowed **only** when they pass through a `retry` node. When retry
+  fires from the rework path, the run bumps a generation and re-issues downstream
+  harness/script nodes.
+
+**`gate`** — wait on an external condition (file, API, PR review, etc.):
+- Spec: `{ "body": "<ES module exporting handler>" }` (same spirit as script bodies)
+- Handler receives `{ inputs }` and returns
+  `{ ready: boolean, outputs?: Record<string, unknown> }`.
+  `ready: false` → poll again in **1 second**. `ready: true` → conclude only the
+  output ports named in `outputs` (exclusive branching: unset ports leave
+  dependents blocked). Hard throw fails the gate/root.
+- Always keeps one unbound spare input (UI + save normalize).
+- Runs as a host-side Node one-shot in the workflows process (not Docker/worker).
+
+Sample: `.workflows/plan-gate-implement/` (Plan harness → Gate → Implement,
+Retry loop on reject via an external decision file).
 ## Rules save enforces (fail here and your save 400s)
 - `name` is required.
 - Node ids and port ids must be unique across the workflow.
-- Cycles are refused at save.
+- Cycles are refused at save **unless** they pass through a `retry` node.
 - Many outputs into one input Port is refused. One output feeding many inputs
   is the ordinary branch.
 - Connections must join an output Port to an input Port of compatible type.
 - The `work-item-input` node's output schema is fixed; changing it is refused.
-- A script node with an empty `spec.body` saves but **fails at run time** —
-  always give script bodies real code.
+- A script/gate node with an empty `spec.body` is refused at save for gate;
+  script empty body still fails at run time — always give bodies real code.
 There is no validate-only call. Save *is* validation: it either lands or
 returns 400 with the rule that failed. Draft freely, save, read `detail`.
 ## Authoring loop
@@ -201,6 +226,12 @@ harness verbatim. The run spec the harness receives is
 `inputs.prompt` first, then `inputs.goal` — so feed your agent node an input
 Port delivering one of those. The harness writes `outputs.json` under the
 same port-mapping contract as scripts and must exit 0.
+### gate
+`{ "style": "gate", "spec": { "body": "export async function handler({ inputs }) { return { ready: true, outputs: { approved: inputs.plan } } }" } }`
+Inline; see “Inline nodes” above. Persist body like scripts (`body.mjs` on disk).
+### retry
+`{ "style": "retry", "spec": { "maxRetries": 3 } }` with ports `retry`, `input`,
+and one output. Inline; see “Inline nodes” above.
 ### work-item-input
 Reserved graph source — see the artifact model. Do not hand-build more than one.
 ## Worked example

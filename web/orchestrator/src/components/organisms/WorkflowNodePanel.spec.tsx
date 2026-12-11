@@ -20,11 +20,15 @@ vi.mock('../../capabilities/useCapabilityLibrary', () => ({
 
 vi.mock('../../capabilities/api', () => ({
   createCapability: async () => undefined,
+  saveDerivedSkill: async () => undefined,
+  publishSkill: async () => undefined,
   getCapability: async () => ({
     id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
     name: 'Demo capability',
     ask: 'Summarize the work item',
     hasPublishedSkill: true,
+    currentSkillVersionId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    hasUnsavedSkillDraft: false,
   }),
   listSkillVersions: async () => [
     {

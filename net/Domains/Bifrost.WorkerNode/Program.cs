@@ -1,3 +1,4 @@
+using Bifrost.Configuration;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
@@ -9,6 +10,8 @@ using Microsoft.Extensions.Hosting;
 using Wolverine;
 
 var builder = Host.CreateApplicationBuilder(args);
+// Docker mounts the config file directly at this path.
+builder.Configuration.AddYamlConfigFile("/etc/bifrost/config.yaml", optional: true);
 
 var socketPath = string.IsNullOrWhiteSpace(builder.Configuration["Bifrost:BusSocket"])
     ? "/run/bifrost/bus.sock"

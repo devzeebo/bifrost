@@ -7,17 +7,20 @@ using Bifrost.Workflows.Contracts;
 using Bifrost.Workflows.Projections;
 using Bifrost.WorkItems.Contracts;
 using Marten;
-using Wolverine;
 
 namespace Bifrost.Workflows.Execution;
 
 public static class AdvanceWorkflowExecutionHandler
 {
+    public static readonly TimeSpan GatePollDelay = TimeSpan.FromSeconds(1);
+
     public static async Task Handle(
         AdvanceWorkflowExecution message,
         IQuerySession session,
         WorkflowResolver resolver,
-        IBifrostBus bus
+        IBifrostBus bus,
+        IGateScriptRunner gates,
+        IAdvanceScheduler advances
     )
     {
         GetTrackedWorkItemApi.Response root;
@@ -256,10 +259,17 @@ public static class AdvanceWorkflowExecutionHandler
             return;
         }
 
+        var inlineState = InlineExecutionState.Read(ledger.Metadata);
         Dictionary<Guid, JsonNode?> concludedOutputs;
         try
         {
-            concludedOutputs = await BuildConcludedOutputs(bus, snapshot, ledger, executions)
+            concludedOutputs = await BuildConcludedOutputs(
+                    bus,
+                    snapshot,
+                    ledger,
+                    executions,
+                    inlineState
+                )
                 .ConfigureAwait(false);
         }
         catch (CommandValidationException ex)
@@ -267,15 +277,6 @@ public static class AdvanceWorkflowExecutionHandler
             await FailRoot(bus, message.RootWorkItemId, ex.Message).ConfigureAwait(false);
             return;
         }
-        var issuedNodeIds = executions
-            .Select(e =>
-            {
-                var raw = e.Ledger.Metadata[WorkItemInputDefaults.MetadataNodeIdKey]
-                    ?.GetValue<string>();
-                return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
-            })
-            .Where(id => id != Guid.Empty)
-            .ToHashSet();
 
         var workflowRunId = WorkItemInputDefaults.TryReadWorkflowRunId(
             ledger.Metadata,
@@ -283,6 +284,65 @@ public static class AdvanceWorkflowExecutionHandler
         )
             ? existingWorkflowRunId
             : message.RootWorkItemId;
+
+        var entryNode = WorkflowGraphNavigation.RequireWorkItemInput(snapshot);
+        var workItemOutputs = entryNode.Outputs.ToDictionary(
+            p => p.Id,
+            p => concludedOutputs.TryGetValue(p.Id, out var v) ? v?.DeepClone() : null
+        );
+
+        var inlineChanged = false;
+        var gateWaiting = false;
+        try
+        {
+            (inlineChanged, gateWaiting) = await EvaluateInlineNodes(
+                    snapshot,
+                    concludedOutputs,
+                    workItemOutputs,
+                    inlineState,
+                    gates
+                )
+                .ConfigureAwait(false);
+        }
+        catch (CommandValidationException ex)
+        {
+            await PersistInlineState(bus, message.RootWorkItemId, ledger, inlineState)
+                .ConfigureAwait(false);
+            await FailRoot(bus, message.RootWorkItemId, ex.Message).ConfigureAwait(false);
+            return;
+        }
+
+        if (inlineChanged || gateWaiting || inlineState.WaitingGateIds.Count > 0)
+        {
+            await PersistInlineState(bus, message.RootWorkItemId, ledger, inlineState)
+                .ConfigureAwait(false);
+        }
+
+        if (gateWaiting || inlineState.WaitingGateIds.Count > 0)
+        {
+            await advances
+                .Schedule(
+                    new AdvanceWorkflowExecution { RootWorkItemId = message.RootWorkItemId },
+                    GatePollDelay
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (inlineChanged)
+        {
+            // Re-read concluded outputs after retry/gate mutations (generation may have bumped).
+            concludedOutputs = await BuildConcludedOutputs(
+                    bus,
+                    snapshot,
+                    ledger,
+                    executions,
+                    inlineState
+                )
+                .ConfigureAwait(false);
+        }
+
+        var issuedNodeIds = IssuedNodeIdsForGeneration(executions, inlineState.Generation);
 
         var ready = WorkflowGraphNavigation.ReadyNodes(snapshot, issuedNodeIds, concludedOutputs);
         if (ready.Count > 0)
@@ -295,7 +355,8 @@ public static class AdvanceWorkflowExecutionHandler
                         workflowRunId,
                         snapshot,
                         next,
-                        WorkflowGraphNavigation.BuildIssuedInputs(next, snapshot, concludedOutputs)
+                        WorkflowGraphNavigation.BuildIssuedInputs(next, snapshot, concludedOutputs),
+                        inlineState.Generation
                     )
                     .ConfigureAwait(false);
             }
@@ -303,12 +364,16 @@ public static class AdvanceWorkflowExecutionHandler
             return;
         }
 
-        if (HasInFlight(executions))
+        var currentGenInFlight = executions
+            .Where(e => WorkflowGraphNavigation.ReadGeneration(e.Ledger.Metadata) == inlineState.Generation)
+            .ToList();
+        if (HasInFlight(currentGenInFlight))
         {
             return;
         }
 
-        if (issuedNodeIds.Count == 0)
+        var workerNodes = snapshot.Nodes.Where(InlineNodeDefaults.IsWorkerScheduled).ToList();
+        if (workerNodes.Count == 0 && !snapshot.Nodes.Any(InlineNodeDefaults.IsInline))
         {
             var unnamed = snapshot
                 .Nodes.Where(n => !WorkItemInputDefaults.IsWorkItemInput(n))
@@ -322,18 +387,20 @@ public static class AdvanceWorkflowExecutionHandler
             return;
         }
 
-        var unissued = snapshot
-            .Nodes.Where(n =>
-                !WorkItemInputDefaults.IsWorkItemInput(n) && !issuedNodeIds.Contains(n.Id)
+        // Untaken exclusive branches stay unissued with unsatisfied inbounds — that is success.
+        var stuck = workerNodes
+            .Where(n =>
+                !issuedNodeIds.Contains(n.Id)
+                && WorkflowGraphNavigation.InboundSatisfied(snapshot, n, concludedOutputs)
             )
             .Select(n => string.IsNullOrWhiteSpace(n.Name) ? n.Id.ToString("D") : n.Name)
             .ToArray();
-        if (unissued.Length > 0)
+        if (stuck.Length > 0)
         {
             await FailRoot(
                     bus,
                     message.RootWorkItemId,
-                    $"Workflow '{snapshot.Name}' finished with unreachable nodes: {string.Join(", ", unissued)}."
+                    $"Workflow '{snapshot.Name}' finished with unreachable nodes: {string.Join(", ", stuck)}."
                 )
                 .ConfigureAwait(false);
             return;
@@ -434,7 +501,8 @@ public static class AdvanceWorkflowExecutionHandler
         Guid workflowRunId,
         WorkflowSnapshot snapshot,
         WorkflowNode node,
-        JsonObject issuedInputs
+        JsonObject issuedInputs,
+        int generation
     )
     {
         await EnsureRelationshipType(bus).ConfigureAwait(false);
@@ -450,6 +518,7 @@ public static class AdvanceWorkflowExecutionHandler
             [WorkItemInputDefaults.MetadataNodeIdKey] = node.Id.ToString("D"),
             [WorkItemInputDefaults.MetadataNodeNameKey] = node.Name,
             [WorkItemInputDefaults.MetadataIssuedInputsKey] = issuedInputs.DeepClone(),
+            [InlineNodeDefaults.MetadataGenerationKey] = generation,
         };
 
         await bus.Request<CreateWorkItemApi.Command, Unit>(
@@ -620,7 +689,8 @@ public static class AdvanceWorkflowExecutionHandler
         IBifrostBus bus,
         WorkflowSnapshot snapshot,
         GetWorkItemApi.Response rootLedger,
-        IReadOnlyList<NodeExecution> executions
+        IReadOnlyList<NodeExecution> executions,
+        InlineExecutionState inlineState
     )
     {
         var outputs = new Dictionary<Guid, JsonNode?>();
@@ -645,9 +715,16 @@ public static class AdvanceWorkflowExecutionHandler
             outputs[port.Id] = expandedRootData?.DeepClone();
         }
 
+        foreach (var (portId, value) in inlineState.ConcludedPorts)
+        {
+            outputs[portId] = value?.DeepClone();
+        }
+
         foreach (
             var execution in executions.Where(e =>
                 e.Tracked.Status == TrackedWorkItemStatuses.Succeeded
+                && WorkflowGraphNavigation.ReadGeneration(e.Ledger.Metadata)
+                    == inlineState.Generation
             )
         )
         {
@@ -704,6 +781,417 @@ public static class AdvanceWorkflowExecutionHandler
         }
 
         return outputs;
+    }
+
+    static HashSet<Guid> IssuedNodeIdsForGeneration(
+        IReadOnlyList<NodeExecution> executions,
+        int generation
+    )
+    {
+        var issued = new HashSet<Guid>();
+        foreach (var execution in executions)
+        {
+            if (WorkflowGraphNavigation.ReadGeneration(execution.Ledger.Metadata) != generation)
+            {
+                continue;
+            }
+
+            var raw = execution.Ledger.Metadata[WorkItemInputDefaults.MetadataNodeIdKey]
+                ?.GetValue<string>();
+            if (Guid.TryParse(raw, out var id))
+            {
+                issued.Add(id);
+            }
+        }
+
+        return issued;
+    }
+
+    static async Task PersistInlineState(
+        IBifrostBus bus,
+        Guid rootWorkItemId,
+        GetWorkItemApi.Response ledger,
+        InlineExecutionState inlineState
+    )
+    {
+        var metadata = ledger.Metadata.DeepClone().AsObject();
+        metadata[InlineNodeDefaults.MetadataInlineStateKey] = inlineState.ToJson();
+        await bus.Request<ReplaceWorkItemMetadataApi.Command, Unit>(
+                new ReplaceWorkItemMetadataApi.Command
+                {
+                    Id = rootWorkItemId,
+                    Metadata = metadata,
+                    Actor = WorkItemLifecycleActors.Orchestrator,
+                    Reason = "persist inline gate/retry execution state",
+                }
+            )
+            .ConfigureAwait(false);
+    }
+
+    static async Task<(bool Changed, bool GateWaiting)> EvaluateInlineNodes(
+        WorkflowSnapshot snapshot,
+        Dictionary<Guid, JsonNode?> concludedOutputs,
+        IReadOnlyDictionary<Guid, JsonNode?> workItemOutputs,
+        InlineExecutionState inlineState,
+        IGateScriptRunner gates
+    )
+    {
+        var changed = false;
+        var gateWaiting = false;
+        var concludedInlineNodes = ConcludedInlineNodeIds(snapshot, inlineState);
+
+        // Fixed-point: retry/gate conclusions can unblock further inline nodes in the same advance.
+        for (var guard = 0; guard < snapshot.Nodes.Count + 2; guard++)
+        {
+            var ready = WorkflowGraphNavigation.ReadyInlineNodes(
+                snapshot,
+                concludedOutputs,
+                concludedInlineNodes
+            );
+            if (ready.Count == 0)
+            {
+                break;
+            }
+
+            var progressed = false;
+            foreach (var node in ready)
+            {
+                if (InlineNodeDefaults.IsRetry(node))
+                {
+                    var beforeGeneration = inlineState.Generation;
+                    if (EvaluateRetry(snapshot, node, concludedOutputs, inlineState))
+                    {
+                        changed = true;
+                        progressed = true;
+                        if (inlineState.Generation != beforeGeneration)
+                        {
+                            RebuildConcludedAfterGenerationBump(
+                                concludedOutputs,
+                                workItemOutputs,
+                                inlineState
+                            );
+                            concludedInlineNodes = ConcludedInlineNodeIds(snapshot, inlineState);
+                        }
+                        else
+                        {
+                            concludedInlineNodes.Add(node.Id);
+                            foreach (var port in node.Outputs)
+                            {
+                                if (inlineState.ConcludedPorts.TryGetValue(port.Id, out var value))
+                                {
+                                    concludedOutputs[port.Id] = value?.DeepClone();
+                                }
+                            }
+                        }
+                    }
+
+                    continue;
+                }
+
+                var gateResult = await EvaluateGate(snapshot, node, concludedOutputs, inlineState, gates)
+                    .ConfigureAwait(false);
+                if (gateResult == GateEval.Waiting)
+                {
+                    gateWaiting = true;
+                    progressed = true;
+                    // Skip further eval this advance; the 1s poll re-checks waiting gates.
+                    inlineState.WaitingGateIds.Add(node.Id);
+                    concludedInlineNodes.Add(node.Id);
+                }
+                else if (gateResult == GateEval.Ready)
+                {
+                    changed = true;
+                    progressed = true;
+                    concludedInlineNodes.Add(node.Id);
+                    inlineState.WaitingGateIds.Remove(node.Id);
+                    foreach (var port in node.Outputs)
+                    {
+                        if (inlineState.ConcludedPorts.TryGetValue(port.Id, out var value))
+                        {
+                            concludedOutputs[port.Id] = value?.DeepClone();
+                        }
+                    }
+
+                    InvalidateRetriesFedByGate(
+                        snapshot,
+                        node,
+                        concludedOutputs,
+                        inlineState,
+                        concludedInlineNodes
+                    );
+                }
+            }
+
+            if (!progressed)
+            {
+                break;
+            }
+        }
+
+        return (changed, gateWaiting);
+    }
+
+    static void RebuildConcludedAfterGenerationBump(
+        Dictionary<Guid, JsonNode?> concludedOutputs,
+        IReadOnlyDictionary<Guid, JsonNode?> workItemOutputs,
+        InlineExecutionState inlineState
+    )
+    {
+        concludedOutputs.Clear();
+        foreach (var (portId, value) in workItemOutputs)
+        {
+            concludedOutputs[portId] = value?.DeepClone();
+        }
+
+        foreach (var (portId, value) in inlineState.ConcludedPorts)
+        {
+            concludedOutputs[portId] = value?.DeepClone();
+        }
+    }
+
+    static void InvalidateRetriesFedByGate(
+        WorkflowSnapshot snapshot,
+        WorkflowNode gate,
+        Dictionary<Guid, JsonNode?> concludedOutputs,
+        InlineExecutionState inlineState,
+        HashSet<Guid> concludedInlineNodes
+    )
+    {
+        var nodesByPort = WorkflowGraphNavigation.NodesByPortId(snapshot);
+        foreach (var output in gate.Outputs)
+        {
+            if (!inlineState.ConcludedPorts.ContainsKey(output.Id))
+            {
+                continue;
+            }
+
+            foreach (
+                var connection in snapshot.Connections.Where(c => c.OutputPortId == output.Id)
+            )
+            {
+                if (!nodesByPort.TryGetValue(connection.InputPortId, out var target))
+                {
+                    continue;
+                }
+
+                if (!InlineNodeDefaults.IsRetry(target))
+                {
+                    continue;
+                }
+
+                var retryInput = target.Inputs.FirstOrDefault(p =>
+                    p.Id == connection.InputPortId
+                    && p.Name == InlineNodeDefaults.RetryRetryPortName
+                );
+                if (retryInput is null)
+                {
+                    continue;
+                }
+
+                foreach (var port in target.Outputs)
+                {
+                    inlineState.ConcludedPorts.Remove(port.Id);
+                    concludedOutputs.Remove(port.Id);
+                }
+
+                concludedInlineNodes.Remove(target.Id);
+            }
+        }
+    }
+
+    static HashSet<Guid> ConcludedInlineNodeIds(
+        WorkflowSnapshot snapshot,
+        InlineExecutionState inlineState
+    )
+    {
+        var ids = new HashSet<Guid>();
+        foreach (var node in snapshot.Nodes.Where(InlineNodeDefaults.IsInline))
+        {
+            if (InlineNodeDefaults.IsGate(node) && inlineState.WaitingGateIds.Contains(node.Id))
+            {
+                // Waiting gates are re-evaluated each poll; do not treat as concluded.
+                continue;
+            }
+
+            if (node.Outputs.Count > 0 && node.Outputs.All(p => inlineState.ConcludedPorts.ContainsKey(p.Id)))
+            {
+                ids.Add(node.Id);
+                continue;
+            }
+
+            // Gate may conclude a subset of outputs (exclusive branch).
+            if (
+                InlineNodeDefaults.IsGate(node)
+                && node.Outputs.Any(p => inlineState.ConcludedPorts.ContainsKey(p.Id))
+            )
+            {
+                ids.Add(node.Id);
+            }
+        }
+
+        return ids;
+    }
+
+    static bool EvaluateRetry(
+        WorkflowSnapshot snapshot,
+        WorkflowNode node,
+        IReadOnlyDictionary<Guid, JsonNode?> concludedOutputs,
+        InlineExecutionState inlineState
+    )
+    {
+        var inputPort = node.Inputs.First(p => p.Name == InlineNodeDefaults.RetryInputPortName);
+        var retryPort = node.Inputs.First(p => p.Name == InlineNodeDefaults.RetryRetryPortName);
+        var outputPort = node.Outputs[0];
+
+        var inputFeeder = snapshot.Connections.FirstOrDefault(c => c.InputPortId == inputPort.Id);
+        var retryFeeder = snapshot.Connections.FirstOrDefault(c => c.InputPortId == retryPort.Id);
+
+        JsonNode? retryValue = null;
+        var hasRetry =
+            retryFeeder is not null
+            && concludedOutputs.TryGetValue(retryFeeder.OutputPortId, out retryValue);
+
+        JsonNode? inputValue = null;
+        var hasInput =
+            inputFeeder is not null
+            && concludedOutputs.TryGetValue(inputFeeder.OutputPortId, out inputValue);
+
+        if (hasRetry)
+        {
+            var attempts = inlineState.RetryAttempts.GetValueOrDefault(node.Id) + 1;
+            var maxRetries = InlineNodeDefaults.ReadMaxRetries(node);
+            if (attempts > maxRetries)
+            {
+                throw new CommandValidationException(
+                    $"Retry node '{node.Name}' exceeded maxRetries ({maxRetries})."
+                );
+            }
+
+            inlineState.RetryAttempts[node.Id] = attempts;
+            inlineState.BumpGeneration();
+
+            // Drop prior inline conclusions so the new generation re-runs gates/downstream.
+            var stalePorts = snapshot
+                .Nodes.Where(InlineNodeDefaults.IsInline)
+                .SelectMany(n => n.Outputs.Select(p => p.Id))
+                .ToList();
+            inlineState.ClearConcludedPorts(stalePorts);
+            inlineState.WaitingGateIds.Clear();
+
+            // Keep the rework feeder conclusion available only long enough to coalesce;
+            // the retry output is the value for this generation.
+            inlineState.SetConcluded(outputPort.Id, retryValue);
+            return true;
+        }
+
+        if (!hasInput)
+        {
+            return false;
+        }
+
+        if (inlineState.ConcludedPorts.ContainsKey(outputPort.Id))
+        {
+            return false;
+        }
+
+        inlineState.SetConcluded(outputPort.Id, inputValue);
+        return true;
+    }
+
+    static async Task<GateEval> EvaluateGate(
+        WorkflowSnapshot snapshot,
+        WorkflowNode node,
+        IReadOnlyDictionary<Guid, JsonNode?> concludedOutputs,
+        InlineExecutionState inlineState,
+        IGateScriptRunner gates
+    )
+    {
+        if (node.Outputs.Any(p => inlineState.ConcludedPorts.ContainsKey(p.Id)))
+        {
+            return GateEval.Ready;
+        }
+
+        var body = InlineNodeDefaults.ReadGateBody(node);
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            throw new CommandValidationException($"Gate node '{node.Name}' is missing a body.");
+        }
+
+        var issued = WorkflowGraphNavigation.BuildIssuedInputs(node, snapshot, concludedOutputs);
+        var inputsByName = new JsonObject();
+        foreach (var property in issued)
+        {
+            if (property.Value is not JsonObject entry)
+            {
+                continue;
+            }
+
+            var portName = entry["portName"]?.GetValue<string>() ?? property.Key;
+            inputsByName[portName] = entry["value"]?.DeepClone();
+        }
+
+        var result = await gates.Run(body, inputsByName).ConfigureAwait(false);
+        if (result.Error is not null)
+        {
+            throw new CommandValidationException($"Gate node '{node.Name}' failed: {result.Error}");
+        }
+
+        if (!result.Ready)
+        {
+            inlineState.WaitingGateIds.Add(node.Id);
+            return GateEval.Waiting;
+        }
+
+        inlineState.WaitingGateIds.Remove(node.Id);
+
+        // Pass-through defaults: any input name that matches an output port name.
+        var passThrough = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+        foreach (var property in inputsByName)
+        {
+            passThrough[property.Key] = property.Value?.DeepClone();
+        }
+
+        if (result.Outputs is not null)
+        {
+            foreach (var property in result.Outputs)
+            {
+                passThrough[property.Key] = property.Value?.DeepClone();
+            }
+        }
+
+        var anySet = false;
+        foreach (var port in node.Outputs)
+        {
+            if (!passThrough.TryGetValue(port.Name, out var value))
+            {
+                continue;
+            }
+
+            inlineState.SetConcluded(port.Id, value);
+            anySet = true;
+        }
+
+        if (!anySet && node.Outputs.Count == 1 && result.Outputs is null)
+        {
+            // Single-output gate with no explicit outputs: pass the whole inputs object.
+            inlineState.SetConcluded(node.Outputs[0].Id, inputsByName.DeepClone());
+            anySet = true;
+        }
+
+        if (!anySet)
+        {
+            throw new CommandValidationException(
+                $"Gate node '{node.Name}' returned ready without setting any declared output ports."
+            );
+        }
+
+        return GateEval.Ready;
+    }
+
+    enum GateEval
+    {
+        Ready,
+        Waiting,
     }
 
     sealed record NodeExecution(

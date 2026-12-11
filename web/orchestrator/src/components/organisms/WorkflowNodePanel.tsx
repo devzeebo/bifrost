@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { createCapability, getCapability, listSkillVersions } from '../../capabilities/api'
+import {
+  createCapability,
+  getCapability,
+  listSkillVersions,
+  publishSkill,
+  saveDerivedSkill,
+} from '../../capabilities/api'
 import type {
   CapabilityDetail,
   CapabilitySummary,
@@ -8,14 +14,24 @@ import type {
 import { useCapabilityLibrary } from '../../capabilities/useCapabilityLibrary'
 import {
   BIFROST_NODE_IMAGE,
+  buildGateSpec,
   buildHarnessSpec,
+  buildRetrySpec,
   buildScriptSpec,
   definitionForStyle,
+  GATE_STYLE,
+  isRetryNode,
   isWorkItemInputNode,
   blankPort,
   nextUniquePortName,
+  readGateSpec,
   readHarnessSpec,
+  readRetrySpec,
   readScriptSpec,
+  RETRY_INPUT_PORT,
+  RETRY_OUTPUT_PORT,
+  RETRY_RETRY_PORT,
+  RETRY_STYLE,
   SCRIPT_IMAGES,
   WORK_ITEM_OUTPUT_SCHEMA,
   type SkillRef,
@@ -53,6 +69,8 @@ export const WorkflowNodePanel = ({
   const definitionStyle = node?.definition?.style ?? 'script'
   const scriptFields = readScriptSpec(node?.definition?.spec)
   const harnessFields = readHarnessSpec(node?.definition?.spec)
+  const gateFields = readGateSpec(node?.definition?.spec)
+  const retryFields = readRetrySpec(node?.definition?.spec)
 
   useEffect(() => {
     setInputSchemaText(schemaText(readInputSchema(node)))
@@ -213,14 +231,47 @@ export const WorkflowNodePanel = ({
               value={definitionStyle}
               disabled={disabled}
               onChange={(event) => {
-                const next = definitionForStyle(event.target.value)
+                const style = event.target.value
+                const next = definitionForStyle(style)
                 setSkillDrafts(readSkillsFromDefinition(next))
+                if (style === RETRY_STYLE) {
+                  onChange({
+                    ...node,
+                    inputs: [
+                      blankPort(crypto.randomUUID(), RETRY_RETRY_PORT),
+                      blankPort(crypto.randomUUID(), RETRY_INPUT_PORT),
+                    ],
+                    outputs: [blankPort(crypto.randomUUID(), RETRY_OUTPUT_PORT)],
+                    definition: next,
+                  })
+                  return
+                }
+                if (style === GATE_STYLE) {
+                  onChange({
+                    ...node,
+                    inputs:
+                      node.inputs.length > 0
+                        ? node.inputs
+                        : [blankPort(crypto.randomUUID(), 'in')],
+                    outputs:
+                      node.outputs.length > 0
+                        ? node.outputs
+                        : [
+                            blankPort(crypto.randomUUID(), 'approved'),
+                            blankPort(crypto.randomUUID(), 'rework'),
+                          ],
+                    definition: next,
+                  })
+                  return
+                }
                 onChange({ ...node, definition: next })
               }}
               className="border border-line bg-ink px-3 py-2 text-fg outline-none focus:border-signal-dim disabled:opacity-50"
             >
               <option value="script">script</option>
               <option value="harness">harness</option>
+              <option value={GATE_STYLE}>gate</option>
+              <option value={RETRY_STYLE}>retry</option>
             </select>
           </label>
 
@@ -232,7 +283,9 @@ export const WorkflowNodePanel = ({
               disabled={disabled}
               onChange={commitPrimarySkill}
             />
-          ) : (
+          ) : null}
+
+          {definitionStyle === 'script' ? (
             <>
               <label className="flex flex-col gap-2">
                 <span className="text-xs tracking-[0.16em] text-muted uppercase">Image</span>
@@ -289,7 +342,59 @@ export const WorkflowNodePanel = ({
                 />
               </label>
             </>
-          )}
+          ) : null}
+
+          {definitionStyle === GATE_STYLE ? (
+            <label className="flex flex-col gap-2">
+              <span className="text-xs tracking-[0.16em] text-muted uppercase">Gate body</span>
+              <textarea
+                value={gateFields.body}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({
+                    ...node,
+                    definition: {
+                      style: GATE_STYLE,
+                      spec: buildGateSpec({ body: event.target.value }),
+                    },
+                  })
+                }
+                rows={10}
+                className="border border-line bg-ink px-3 py-2 font-mono text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+              />
+              <p className="text-xs text-muted">
+                Inline node. Return {'{ ready: false }'} to wait (polled at 1/s), or{' '}
+                {'{ ready: true, outputs }'} to continue. Only set output ports are concluded.
+              </p>
+            </label>
+          ) : null}
+
+          {definitionStyle === RETRY_STYLE ? (
+            <label className="flex flex-col gap-2">
+              <span className="text-xs tracking-[0.16em] text-muted uppercase">Max retries</span>
+              <input
+                type="number"
+                min={1}
+                value={retryFields.maxRetries}
+                disabled={disabled}
+                onChange={(event) =>
+                  onChange({
+                    ...node,
+                    definition: {
+                      style: RETRY_STYLE,
+                      spec: buildRetrySpec({
+                        maxRetries: Number.parseInt(event.target.value, 10) || 1,
+                      }),
+                    },
+                  })
+                }
+                className="border border-line bg-ink px-3 py-2 text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+              />
+              <p className="text-xs text-muted">
+                Inline coalesce of retry ?? input. Ports are fixed to retry / input / out.
+              </p>
+            </label>
+          ) : null}
 
           {definitionStyle === 'harness' ? (
             <WorkflowNodeSkillsEditor
@@ -302,26 +407,26 @@ export const WorkflowNodePanel = ({
           <PortList
             title="Inputs"
             ports={node.inputs}
-            disabled={disabled}
+            disabled={disabled || isRetryNode(node)}
             schemaDrafts={schemaDrafts}
-            onAdd={() => addPort('inputs')}
+            onAdd={isRetryNode(node) ? undefined : () => addPort('inputs')}
             onChange={(portId, patch) => updatePort('inputs', portId, patch)}
             onSchemaDraftChange={(portId, text) =>
               setSchemaDrafts((current) => ({ ...current, [portId]: text }))
             }
-            onRemove={onRemovePort}
+            onRemove={isRetryNode(node) ? undefined : onRemovePort}
           />
           <PortList
             title="Outputs"
             ports={node.outputs}
-            disabled={disabled}
+            disabled={disabled || isRetryNode(node)}
             schemaDrafts={schemaDrafts}
-            onAdd={() => addPort('outputs')}
+            onAdd={isRetryNode(node) ? undefined : () => addPort('outputs')}
             onChange={(portId, patch) => updatePort('outputs', portId, patch)}
             onSchemaDraftChange={(portId, text) =>
               setSchemaDrafts((current) => ({ ...current, [portId]: text }))
             }
-            onRemove={onRemovePort}
+            onRemove={isRetryNode(node) ? undefined : onRemovePort}
           />
         </>
       )}
@@ -459,6 +564,7 @@ const SkillRefRow = ({
 const useSkillVersions = (capabilityId: string) => {
   const [versions, setVersions] = useState<readonly SkillVersionSummary[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [reloadToken, setReloadToken] = useState(0)
 
   useEffect(() => {
     if (capabilityId === '') {
@@ -484,9 +590,15 @@ const useSkillVersions = (capabilityId: string) => {
     return () => {
       cancelled = true
     }
-  }, [capabilityId])
+  }, [capabilityId, reloadToken])
 
-  return { versions, error }
+  return {
+    versions,
+    error,
+    reload: async () => {
+      setReloadToken((token) => token + 1)
+    },
+  }
 }
 
 type HarnessPrimarySkillEditorProps = {
@@ -550,8 +662,12 @@ const PrimarySkillPicker = ({ nodeName, capabilities, disabled, onChoose }: Prim
     setSaving(true)
     setError(null)
     const id = crypto.randomUUID()
+    const ask = goal.trim()
     try {
-      await createCapability({ id, name: name.trim(), ask: goal.trim() })
+      await createCapability({ id, name: name.trim(), ask })
+      // Harness runs need a published skill version; capability create alone is not enough.
+      await saveDerivedSkill({ id, markdown: seedSkillMarkdown(ask) })
+      await publishSkill({ id })
       onChoose({ capabilityId: id })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Failed to create primary skill')
@@ -630,7 +746,17 @@ type PrimarySkillCardProps = {
 const PrimarySkillCard = ({ skill, disabled, onChange }: PrimarySkillCardProps) => {
   const [detail, setDetail] = useState<CapabilityDetail | null>(null)
   const [detailError, setDetailError] = useState<string | null>(null)
-  const { versions, error: versionsError } = useSkillVersions(skill.capabilityId)
+  const [publishing, setPublishing] = useState(false)
+  const { versions, error: versionsError, reload: reloadVersions } = useSkillVersions(
+    skill.capabilityId,
+  )
+
+  const reloadDetail = async () => {
+    const next = await getCapability(skill.capabilityId)
+    setDetail(next)
+    setDetailError(null)
+    return next
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -652,6 +778,29 @@ const PrimarySkillCard = ({ skill, disabled, onChange }: PrimarySkillCardProps) 
     }
   }, [skill.capabilityId])
 
+  const publishFromGoal = async () => {
+    if (!detail) {
+      return
+    }
+    setPublishing(true)
+    setDetailError(null)
+    try {
+      if (detail.currentSkillVersionId === null || detail.hasUnsavedSkillDraft) {
+        await saveDerivedSkill({
+          id: skill.capabilityId,
+          markdown: seedSkillMarkdown(detail.ask),
+        })
+      }
+      await publishSkill({ id: skill.capabilityId })
+      await reloadDetail()
+      await reloadVersions()
+    } catch (caught) {
+      setDetailError(caught instanceof Error ? caught.message : 'Failed to publish primary skill')
+    } finally {
+      setPublishing(false)
+    }
+  }
+
   return (
     <div className="flex flex-col gap-3 border border-line px-3 py-3">
       <div className="flex items-start justify-between gap-2">
@@ -672,9 +821,19 @@ const PrimarySkillCard = ({ skill, disabled, onChange }: PrimarySkillCardProps) 
         </div>
       ) : null}
       {detail && !detail.hasPublishedSkill ? (
-        <p className="text-xs text-signal">
-          Not published. Open the skill and publish a saved version, or the run fails.
-        </p>
+        <div className="flex flex-col gap-2">
+          <p className="text-xs text-signal">
+            Not published. Publish from this goal, or open the skill page to derive a fuller prompt.
+          </p>
+          <button
+            type="button"
+            disabled={disabled || publishing || !detail.ask.trim()}
+            onClick={() => void publishFromGoal()}
+            className="self-start text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
+          >
+            {publishing ? 'Publishing…' : 'Publish from goal'}
+          </button>
+        </div>
       ) : null}
       <label className="flex flex-col gap-1">
         <span className="text-xs tracking-[0.16em] text-muted uppercase">Skill version</span>
@@ -711,15 +870,18 @@ const PrimarySkillCard = ({ skill, disabled, onChange }: PrimarySkillCardProps) 
   )
 }
 
+/** Matches server SkillAgreementDraft for ask-only capabilities. */
+const seedSkillMarkdown = (ask: string): string => `# Skill\n\n${ask.trim()}\n`
+
 type PortListProps = {
   readonly title: string
   readonly ports: readonly WorkflowPort[]
   readonly disabled: boolean
   readonly schemaDrafts: Readonly<Record<string, string>>
-  readonly onAdd: () => void
+  readonly onAdd?: () => void
   readonly onChange: (portId: string, patch: Partial<WorkflowPort>) => void
   readonly onSchemaDraftChange: (portId: string, text: string) => void
-  readonly onRemove: (portId: string) => void
+  readonly onRemove?: (portId: string) => void
 }
 
 const PortList = ({
@@ -735,14 +897,16 @@ const PortList = ({
   <div className="flex flex-col gap-3">
     <div className="flex items-center justify-between gap-3">
       <p className="text-xs tracking-[0.16em] text-muted uppercase">{title}</p>
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onAdd}
-        className="text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
-      >
-        Add
-      </button>
+      {onAdd ? (
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onAdd}
+          className="text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
+        >
+          Add
+        </button>
+      ) : null}
     </div>
     {ports.length === 0 ? <p className="text-sm text-muted">None</p> : null}
     {ports.map((port) => {
@@ -757,14 +921,16 @@ const PortList = ({
               onChange={(event) => onChange(port.id, { name: event.target.value })}
               className="w-full border border-line bg-ink px-2 py-1 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
             />
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={() => onRemove(port.id)}
-              className="shrink-0 text-xs text-muted uppercase disabled:opacity-50"
-            >
-              Remove
-            </button>
+            {onRemove ? (
+              <button
+                type="button"
+                disabled={disabled}
+                onClick={() => onRemove(port.id)}
+                className="shrink-0 text-xs text-muted uppercase disabled:opacity-50"
+              >
+                Remove
+              </button>
+            ) : null}
           </div>
           <textarea
             value={value}

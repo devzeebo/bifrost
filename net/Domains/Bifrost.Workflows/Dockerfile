@@ -19,6 +19,10 @@ RUN dotnet publish net/Domains/Bifrost.Workflows/Bifrost.Workflows.csproj -c Rel
 RUN dotnet publish net/Infrastructure/Bifrost.Workflows.Git.LibGit2/Bifrost.Workflows.Git.LibGit2.csproj -c Release -o /app/plugins/git/libgit2
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# Gate nodes run host-side Node one-shots (1 Hz poll); keep the runtime small and local.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
 ENV ASPNETCORE_URLS=http://+:8080

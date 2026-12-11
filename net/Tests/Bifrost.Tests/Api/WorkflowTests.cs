@@ -756,6 +756,101 @@ public partial class WorkflowTests
     }
 
     [Fact]
+    public async Task save_allows_cycles_through_retry()
+    {
+        var client = _factory.CreateClient();
+        var workflowId = Guid.NewGuid();
+        await CreateEmpty(client, workflowId);
+        var entry = WorkItemInputDefaults.CreateNode();
+        var retryId = Guid.NewGuid();
+        var planId = Guid.NewGuid();
+        var gateId = Guid.NewGuid();
+        var retryInput = Guid.NewGuid();
+        var retryRetry = Guid.NewGuid();
+        var retryOut = Guid.NewGuid();
+        var planIn = Guid.NewGuid();
+        var planOut = Guid.NewGuid();
+        var gateIn = Guid.NewGuid();
+        var gateApprove = Guid.NewGuid();
+        var gateRework = Guid.NewGuid();
+
+        var response = await Post(
+            client,
+            "/save-workflow",
+            new
+            {
+                id = workflowId,
+                name = "retry-loop",
+                expectedVersion = 1L,
+                nodes = new object[]
+                {
+                    EntryNode(entry.Id, entry.Outputs[0].Id),
+                    Node(
+                        retryId,
+                        DefinitionStyle.Retry,
+                        inputs:
+                        [
+                            Port(retryInput, "input", AnySchema),
+                            Port(retryRetry, "retry", AnySchema),
+                        ],
+                        outputs: [Port(retryOut, "out", AnySchema)],
+                        spec: new { maxRetries = 3 }
+                    ),
+                    Node(
+                        planId,
+                        "script",
+                        inputs: [Port(planIn, "in", AnySchema)],
+                        outputs: [Port(planOut, "out", AnySchema)]
+                    ),
+                    Node(
+                        gateId,
+                        DefinitionStyle.Gate,
+                        inputs: [Port(gateIn, "in", AnySchema)],
+                        outputs:
+                        [
+                            Port(gateApprove, "approved", AnySchema),
+                            Port(gateRework, "rework", AnySchema),
+                        ]
+                    ),
+                },
+                connections = new[]
+                {
+                    new
+                    {
+                        id = Guid.NewGuid(),
+                        outputPortId = entry.Outputs[0].Id,
+                        inputPortId = retryInput,
+                    },
+                    new
+                    {
+                        id = Guid.NewGuid(),
+                        outputPortId = retryOut,
+                        inputPortId = planIn,
+                    },
+                    new
+                    {
+                        id = Guid.NewGuid(),
+                        outputPortId = planOut,
+                        inputPortId = gateIn,
+                    },
+                    new
+                    {
+                        id = Guid.NewGuid(),
+                        outputPortId = gateRework,
+                        inputPortId = retryRetry,
+                    },
+                },
+            }
+        );
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        var got = await Query<GetWorkflowApi.Response>(client, $"/get-workflow/{workflowId}/head");
+        got.Nodes.ShouldContain(n => n.Id == retryId && n.Definition!.Style == DefinitionStyle.Retry);
+        got.Nodes.ShouldContain(n => n.Id == gateId && n.Definition!.Style == DefinitionStyle.Gate);
+        got.Nodes.Single(n => n.Id == gateId).Inputs.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task save_can_remove_connections()
     {
         var client = _factory.CreateClient();
@@ -1867,7 +1962,15 @@ public partial class WorkflowTests
                             ? (object)new { identity = "agent" }
                             : style == DefinitionStyle.WorkItemInput
                                 ? (object)new { inputSchema = "unknown" }
-                                : new { image = "bifrost/node", body = "return 1" }
+                                : style == DefinitionStyle.Gate
+                                    ? (object)
+                                        new
+                                        {
+                                            body = "export async function handler() { return { ready: true }; }",
+                                        }
+                                    : style == DefinitionStyle.Retry
+                                        ? (object)new { maxRetries = 3 }
+                                        : new { image = "bifrost/node", body = "return 1" }
                     ),
             },
         };

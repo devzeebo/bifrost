@@ -7,6 +7,8 @@ import type {
 } from './types'
 
 export const WORK_ITEM_INPUT_STYLE = 'work-item-input'
+export const GATE_STYLE = 'gate'
+export const RETRY_STYLE = 'retry'
 
 /** Fixed TypeScript type on the work-item-input output port. */
 export const WORK_ITEM_OUTPUT_SCHEMA = 'object'
@@ -16,6 +18,10 @@ export const WORK_ITEM_METADATA_WORKFLOW_ID_KEY = 'workflowId'
 export const BIFROST_NODE_IMAGE = 'bifrost/node'
 
 export const SCRIPT_IMAGES = [BIFROST_NODE_IMAGE] as const
+
+export const RETRY_INPUT_PORT = 'input'
+export const RETRY_RETRY_PORT = 'retry'
+export const RETRY_OUTPUT_PORT = 'out'
 
 export type SkillRef = {
   readonly capabilityId: string
@@ -36,6 +42,12 @@ export type HarnessSpecFields = {
 
 export const isWorkItemInputNode = (node: WorkflowNode): boolean =>
   node.definition?.style === WORK_ITEM_INPUT_STYLE
+
+export const isGateNode = (node: WorkflowNode): boolean => node.definition?.style === GATE_STYLE
+
+export const isRetryNode = (node: WorkflowNode): boolean => node.definition?.style === RETRY_STYLE
+
+export const isInlineNode = (node: WorkflowNode): boolean => isGateNode(node) || isRetryNode(node)
 
 export const createWorkItemInputNode = (input?: {
   readonly id?: string
@@ -171,12 +183,12 @@ export const removePort = (
   if (nextNode.inputs.length === node.inputs.length && nextNode.outputs.length === node.outputs.length) {
     return drawing
   }
-  return {
+  return ensureGateSpareInputs({
     ...upsertNode(drawing, nextNode),
     connections: drawing.connections.filter(
       (connection) => connection.inputPortId !== portId && connection.outputPortId !== portId,
     ),
-  }
+  })
 }
 
 export const moveNode = (
@@ -226,13 +238,14 @@ export const addConnection = (
     outputPortId,
     inputPortId,
   }
-  return {
+  const withConnection: WorkflowDrawing = {
     ...drawing,
     connections: [
       ...drawing.connections.filter((existing) => existing.inputPortId !== inputPortId),
       connection,
     ],
   }
+  return ensureGateSpareInputs(withConnection)
 }
 
 export const removeConnection = (
@@ -319,12 +332,124 @@ export const buildHarnessSpec = (fields: {
   return spec
 }
 
+export type GateSpecFields = {
+  readonly body: string
+}
+
+export type RetrySpecFields = {
+  readonly maxRetries: number
+}
+
+export const readGateSpec = (spec: unknown): GateSpecFields => {
+  const record = isRecord(spec) ? spec : null
+  const body = record && typeof record.body === 'string' ? record.body : ''
+  return { body }
+}
+
+export const buildGateSpec = (fields: { readonly body: string }): Record<string, unknown> => ({
+  body: fields.body,
+})
+
+export const readRetrySpec = (spec: unknown): RetrySpecFields => {
+  const record = isRecord(spec) ? spec : null
+  const maxRetries =
+    record && typeof record.maxRetries === 'number' && Number.isFinite(record.maxRetries)
+      ? Math.max(1, Math.floor(record.maxRetries))
+      : 3
+  return { maxRetries }
+}
+
+export const buildRetrySpec = (fields: {
+  readonly maxRetries: number
+}): Record<string, unknown> => ({
+  maxRetries: Math.max(1, Math.floor(fields.maxRetries)),
+})
+
+/** Keep one unbound input on every gate so authors can always drag a new target. */
+export const ensureGateSpareInputs = (drawing: WorkflowDrawing): WorkflowDrawing => {
+  const connected = new Set(drawing.connections.map((connection) => connection.inputPortId))
+  let changed = false
+  const nodes = drawing.nodes.map((node) => {
+    if (!isGateNode(node)) {
+      return node
+    }
+    if (node.inputs.some((port) => !connected.has(port.id))) {
+      return node
+    }
+    changed = true
+    const spare = blankPort(crypto.randomUUID(), nextUniquePortName('in', node.inputs))
+    return { ...node, inputs: [...node.inputs, spare] }
+  })
+  return changed ? { ...drawing, nodes } : drawing
+}
+
+export const createRetryNode = (input: {
+  readonly id?: string
+  readonly x: number
+  readonly y: number
+}): WorkflowNode => ({
+  id: input.id ?? crypto.randomUUID(),
+  name: 'Retry',
+  position: { x: input.x, y: input.y },
+  inputs: [
+    blankPort(crypto.randomUUID(), RETRY_RETRY_PORT),
+    blankPort(crypto.randomUUID(), RETRY_INPUT_PORT),
+  ],
+  outputs: [blankPort(crypto.randomUUID(), RETRY_OUTPUT_PORT)],
+  definition: {
+    style: RETRY_STYLE,
+    spec: buildRetrySpec({ maxRetries: 3 }),
+  },
+})
+
+export const createGateNode = (input: {
+  readonly id?: string
+  readonly x: number
+  readonly y: number
+}): WorkflowNode => ({
+  id: input.id ?? crypto.randomUUID(),
+  name: 'Gate',
+  position: { x: input.x, y: input.y },
+  inputs: [blankPort(crypto.randomUUID(), 'in')],
+  outputs: [
+    blankPort(crypto.randomUUID(), 'approved'),
+    blankPort(crypto.randomUUID(), 'rework'),
+  ],
+  definition: {
+    style: GATE_STYLE,
+    spec: buildGateSpec({
+      body: `export async function handler({ inputs }) {
+  // Return { ready: false } to wait; { ready: true, outputs: { ... } } to continue.
+  return { ready: false }
+}
+`,
+    }),
+  },
+})
+
 /** A fresh definition for the style; only harness nodes carry skills. */
 export const definitionForStyle = (style: string): NodeDefinition => {
   if (style === 'harness') {
     return {
       style: 'harness',
       spec: buildHarnessSpec({ primarySkill: null, skills: [] }),
+    }
+  }
+  if (style === GATE_STYLE) {
+    return {
+      style: GATE_STYLE,
+      spec: buildGateSpec({
+        body: `export async function handler({ inputs }) {
+  return { ready: false }
+}
+`,
+      }),
+    }
+  }
+  if (style === RETRY_STYLE) {
+    return {
+      style: RETRY_STYLE,
+      spec: buildRetrySpec({ maxRetries: 3 }),
     }
   }
   return {

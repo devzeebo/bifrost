@@ -6,7 +6,12 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { isWorkItemInputNode } from "../../workflows/drawing";
+import {
+  isGateNode,
+  isRetryNode,
+  isWorkItemInputNode,
+  RETRY_RETRY_PORT,
+} from "../../workflows/drawing";
 import type {
   SaveRefusalHighlight,
   WorkflowDrawing,
@@ -138,6 +143,22 @@ export const WorkflowCanvas = ({
     () => buildPortCenters(drawing.nodes),
     [drawing.nodes],
   );
+
+  const reworkInputPortIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const node of drawing.nodes) {
+      if (!isRetryNode(node)) {
+        continue;
+      }
+      const retryPort = node.inputs.find(
+        (port) => port.name === RETRY_RETRY_PORT,
+      );
+      if (retryPort) {
+        ids.add(retryPort.id);
+      }
+    }
+    return ids;
+  }, [drawing.nodes]);
 
   const highlightedConnections = new Set(highlight?.connectionIds ?? []);
   const highlightedNodes = new Set(highlight?.nodeIds ?? []);
@@ -390,14 +411,20 @@ export const WorkflowCanvas = ({
               return null;
             }
             const hot = highlightedConnections.has(connection.id);
+            const rework = reworkInputPortIds.has(connection.inputPortId);
+            const stroke = hot
+              ? rework
+                ? "var(--color-rework)"
+                : "var(--color-signal)"
+              : rework
+                ? "var(--color-rework-dim)"
+                : "var(--color-signal-dim)";
             return (
               <g key={connection.id} className="pointer-events-auto">
                 <path
                   d={bezier(from.x, from.y, to.x, to.y)}
                   fill="none"
-                  stroke={
-                    hot ? "var(--color-signal)" : "var(--color-signal-dim)"
-                  }
+                  stroke={stroke}
                   strokeWidth={hot ? 3 : 2}
                 />
                 <path
@@ -465,6 +492,9 @@ export const WorkflowCanvas = ({
           const hot = highlightedNodes.has(node.id);
           const height = nodeHeight(node);
           const entry = isWorkItemInputNode(node);
+          const gate = isGateNode(node);
+          const retry = isRetryNode(node);
+          const chrome = nodeChrome({ entry, gate, retry, hot, selected });
           return (
             <div
               key={node.id}
@@ -472,19 +502,13 @@ export const WorkflowCanvas = ({
               tabIndex={selectable ? 0 : -1}
               data-workflow-node={node.id}
               data-work-item-input={entry ? "true" : undefined}
+              data-workflow-gate={gate ? "true" : undefined}
+              data-workflow-retry={retry ? "true" : undefined}
               onPointerDown={(event) => onNodePointerDown(event, node)}
               onKeyDown={(event) => onNodeKeyDown(event, node)}
               className={`pointer-events-auto absolute flex flex-col border select-none ${
                 editable ? "cursor-grab" : "cursor-pointer"
-              } ${entry ? "bg-ink" : "bg-surface"} ${
-                hot
-                  ? "border-signal"
-                  : selected
-                    ? "border-signal-dim"
-                    : entry
-                      ? "border-signal-dim border-dashed"
-                      : "border-line"
-              } ${disabled ? "opacity-60" : ""}`}
+              } ${chrome.shell} ${disabled ? "opacity-60" : ""}`}
               style={{
                 left: node.position.x,
                 top: node.position.y,
@@ -493,13 +517,15 @@ export const WorkflowCanvas = ({
               }}
             >
               <div
-                className={`border-b px-3 py-2 text-sm text-fg ${
-                  entry
-                    ? "border-signal-dim bg-signal/10 tracking-[0.08em] uppercase"
-                    : "border-line"
-                }`}
+                className={`border-b px-3 py-2 text-sm text-fg ${chrome.header}`}
               >
-                {node.name}
+                <span className="flex items-center gap-2">
+                  {gate ? <GateMark /> : null}
+                  {retry ? <RetryMark /> : null}
+                  <span className={gate || retry ? "tracking-[0.06em] uppercase" : ""}>
+                    {node.name}
+                  </span>
+                </span>
               </div>
               <div className="flex justify-between gap-2 px-2 py-2">
                 <div className="flex flex-col gap-2">
@@ -543,10 +569,16 @@ export const WorkflowCanvas = ({
                   ))}
                 </div>
               </div>
-              <p className="px-3 pb-2 text-[10px] tracking-[0.16em] text-muted uppercase">
+              <p
+                className={`px-3 pb-2 text-[10px] tracking-[0.16em] uppercase ${chrome.footer}`}
+              >
                 {entry
                   ? "work item input"
-                  : (node.definition?.style ?? "undefined")}
+                  : gate
+                    ? "waits · then branches"
+                    : retry
+                      ? "coalesce · rework loop"
+                      : (node.definition?.style ?? "undefined")}
               </p>
             </div>
           );
@@ -662,7 +694,94 @@ const buildPortCenters = (nodes: readonly WorkflowNode[]) => {
   return centers;
 };
 
+const nodeChrome = ({
+  entry,
+  gate,
+  retry,
+  hot,
+  selected,
+}: {
+  readonly entry: boolean;
+  readonly gate: boolean;
+  readonly retry: boolean;
+  readonly hot: boolean;
+  readonly selected: boolean;
+}): { readonly shell: string; readonly header: string; readonly footer: string } => {
+  const focusBorder = hot
+    ? "border-signal"
+    : selected
+      ? "border-signal-dim"
+      : null;
+
+  if (gate) {
+    return {
+      // Square barrier card — silhouette + small header mark only.
+      shell: `bg-ink ${focusBorder ?? "border-gate-dim"}`,
+      header: "border-gate-dim/60",
+      footer: "text-gate-dim",
+    };
+  }
+  if (retry) {
+    return {
+      // Pill shell — silhouette + small header mark only.
+      shell: `rounded-[1.75rem] bg-ink ${focusBorder ?? "border-rework-dim"}`,
+      header: "border-rework-dim/60 rounded-t-[1.75rem]",
+      footer: "text-rework-dim",
+    };
+  }
+  if (entry) {
+    return {
+      shell: `bg-ink border-dashed ${focusBorder ?? "border-signal-dim"}`,
+      header: "border-signal-dim bg-signal/10 tracking-[0.08em] uppercase",
+      footer: "text-muted",
+    };
+  }
+  return {
+    shell: `bg-surface ${focusBorder ?? "border-line"}`,
+    header: "border-line",
+    footer: "text-muted",
+  };
+};
+
+const GateMark = () => (
+  <svg
+    aria-hidden
+    viewBox="0 0 16 16"
+    className="h-3.5 w-3.5 shrink-0 text-gate-dim"
+  >
+    <path d="M3 2v12M13 2v12M3 4h10M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M6 6h4v4H6z" fill="currentColor" opacity="0.35" />
+  </svg>
+);
+
+const RetryMark = () => (
+  <svg
+    aria-hidden
+    viewBox="0 0 16 16"
+    className="h-3.5 w-3.5 shrink-0 text-rework-dim"
+  >
+    <path
+      d="M4 7a4 4 0 1 1 1.4 3"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+    />
+    <path d="M3.5 4.5v3h3" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
 const bezier = (x1: number, y1: number, x2: number, y2: number): string => {
   const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
-  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+  // Forward edges keep a flat horizontal cubic. Back-edges (cycles) climb to a
+  // peak above the midpoint with horizontal handles at both ports so the loop
+  // leaves and enters flat instead of shooting near-vertical.
+  if (x2 >= x1) {
+    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+  }
+  const midX = (x1 + x2) / 2;
+  const midY = (y1 + y2) / 2;
+  const lift = Math.max(80, Math.abs(x2 - x1) * 0.5);
+  const peakY = midY - lift;
+  return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${midX + dx} ${peakY}, ${midX} ${peakY} C ${midX - dx} ${peakY}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 };

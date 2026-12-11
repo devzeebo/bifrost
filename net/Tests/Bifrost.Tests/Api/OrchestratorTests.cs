@@ -83,6 +83,14 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
             services.AddSingleton<IVirtualKeyQuotaClient>(VirtualKeyQuota);
             services.AddSingleton(ExecuteClaimedWork);
             services.AddSingleton(KillHarnessProcesses);
+            services.AddSingleton<
+                Workflows::Bifrost.Workflows.Execution.IGateScriptRunner,
+                Workflows::Bifrost.Workflows.Execution.NodeGateScriptRunner
+            >();
+            services.AddSingleton<
+                Workflows::Bifrost.Workflows.Execution.IAdvanceScheduler,
+                Workflows::Bifrost.Workflows.Execution.WolverineAdvanceScheduler
+            >();
             services.AddMessageBusHandler<ChangeWorkItemStatusApi.Command>(
                 (_, command, _) =>
                 {
@@ -176,6 +184,11 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                         return;
                     }
 
+                    var local = scope.ServiceProvider.GetRequiredService<Wolverine.IMessageBus>();
+                    var gates =
+                        scope.ServiceProvider.GetService<Workflows::Bifrost.Workflows.Execution.IGateScriptRunner>()
+                        ?? new Workflows::Bifrost.Workflows.Execution.NodeGateScriptRunner();
+                    var advances = scope.ServiceProvider.GetRequiredService<Workflows::Bifrost.Workflows.Execution.IAdvanceScheduler>();
                     await Workflows::Bifrost.Workflows.Execution.AdvanceWorkflowExecutionHandler.Handle(
                         new Workflows::Bifrost.Workflows.Execution.AdvanceWorkflowExecution
                         {
@@ -183,7 +196,9 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                         },
                         session,
                         TestWorkflowResolver.Instance,
-                        bus
+                        bus,
+                        gates,
+                        advances
                     );
                 }
             );
@@ -194,6 +209,10 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                     var bus = scope.ServiceProvider.GetRequiredService<IBifrostBus>();
                     var session = scope.ServiceProvider.GetRequiredService<Marten.IQuerySession>();
                     var local = scope.ServiceProvider.GetRequiredService<Wolverine.IMessageBus>();
+                    var gates =
+                        scope.ServiceProvider.GetService<Workflows::Bifrost.Workflows.Execution.IGateScriptRunner>()
+                        ?? new Workflows::Bifrost.Workflows.Execution.NodeGateScriptRunner();
+                    var advances = scope.ServiceProvider.GetRequiredService<Workflows::Bifrost.Workflows.Execution.IAdvanceScheduler>();
                     await local.InvokeAsync(
                         new CreateTrackedWorkItemApi.Command
                         {
@@ -211,7 +230,9 @@ public sealed class OrchestratorApiFactory : WebApplicationFactory<Orchestrator:
                         },
                         session,
                         TestWorkflowResolver.Instance,
-                        bus
+                        bus,
+                        gates,
+                        advances
                     );
                 }
             );

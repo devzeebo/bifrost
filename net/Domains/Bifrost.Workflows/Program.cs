@@ -1,4 +1,5 @@
 using Bifrost;
+using Bifrost.Configuration;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
@@ -40,6 +41,7 @@ builder.Host.UseWolverine(opts =>
     );
     opts.Discovery.IncludeAssembly(typeof(MartenConfiguration).Assembly);
     opts.Policies.AutoApplyTransactions();
+    opts.Policies.AlwaysMakeScheduledMessagesDurable();
 
     // Serialize advance drafting against attached-root cancel child discovery.
     opts.LocalQueue("attached-workflow").Sequential().UseDurableInbox();
@@ -48,6 +50,9 @@ builder.Host.UseWolverine(opts =>
 
     opts.UseBifrostBus().ListenFor<TrackedWorkItemTerminal>();
 });
+
+builder.Services.AddSingleton<IGateScriptRunner, NodeGateScriptRunner>();
+builder.Services.AddSingleton<IAdvanceScheduler, WolverineAdvanceScheduler>();
 
 builder.Services.AddRpcHost(options =>
 {

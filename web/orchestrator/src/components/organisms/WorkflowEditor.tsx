@@ -3,6 +3,8 @@ import { useBlocker } from '@tanstack/react-router'
 import {
   addConnection,
   createBlankNode,
+  createGateNode,
+  createRetryNode,
   moveNode,
   removeConnection,
   removeNode,
@@ -145,6 +147,36 @@ export const WorkflowEditor = ({
               className="h-10 border border-line px-4 text-xs tracking-[0.16em] text-fg uppercase disabled:opacity-50"
             >
               Add node
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                const node = createGateNode({
+                  x: 80 + drawing.nodes.length * 24,
+                  y: 80 + drawing.nodes.length * 16,
+                })
+                onChangeDrawing((current) => upsertNode(current, node))
+                setSelectedNodeId(node.id)
+              }}
+              className="h-10 border border-line px-4 text-xs tracking-[0.16em] text-fg uppercase disabled:opacity-50"
+            >
+              Add gate
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                const node = createRetryNode({
+                  x: 80 + drawing.nodes.length * 24,
+                  y: 80 + drawing.nodes.length * 16,
+                })
+                onChangeDrawing((current) => upsertNode(current, node))
+                setSelectedNodeId(node.id)
+              }}
+              className="h-10 border border-line px-4 text-xs tracking-[0.16em] text-fg uppercase disabled:opacity-50"
+            >
+              Add retry
             </button>
             <button
               type="button"

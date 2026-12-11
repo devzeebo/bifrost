@@ -14,5 +14,5 @@ public sealed class HarnessHostOptions
     /// Wall-clock ceiling for a single node execution. When reached the process is stopped
     /// and the run fails naming the ceiling. Null or zero means no worker-side ceiling.
     /// </summary>
-    public TimeSpan? ExecutionTimeout { get; set; } = TimeSpan.FromHours(1);
+    public TimeSpan? ExecutionTimeout { get; set; } = TimeSpan.FromMinutes(2);
 }

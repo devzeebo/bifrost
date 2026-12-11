@@ -1,8 +1,6 @@
-extern alias Workflows;
-
+using Bifrost.Configuration;
 using Microsoft.Extensions.Configuration;
 using Shouldly;
-using Workflows::Bifrost.Workflows.Plugins;
 
 namespace Bifrost.Tests.Configuration;
 

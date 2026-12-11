@@ -7,7 +7,9 @@ RUN yay -Syu --noconfirm --needed nodejs npm \
   && yay -Scc --noconfirm
 
 USER root
-RUN mkdir -p /opt/bifrost /workspace
+RUN pacman -Syu --noconfirm --needed openssh \
+  && pacman -Scc --noconfirm \
+  && mkdir -p /opt/bifrost /workspace
 COPY docker/run-script.mjs /opt/bifrost/run-script.mjs
 
 WORKDIR /workspace

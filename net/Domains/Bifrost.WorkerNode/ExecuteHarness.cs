@@ -237,8 +237,7 @@ public static class ExecuteHarnessHandler
                     workspaceRelativePath ?? command.RunId.ToString("D")
                 );
 
-                processExecutable = "docker";
-                processArguments =
+                List<string> dockerArgs =
                 [
                     "run",
                     "--rm",
@@ -250,8 +249,41 @@ public static class ExecuteHarnessHandler
                     "/workspace",
                     "-e",
                     "BIFROST_WORKSPACE=/workspace",
-                    image,
                 ];
+
+                try
+                {
+                    AppendScriptSshMounts(
+                        dockerArgs,
+                        dockerOptions.Value.Ssh,
+                        workspace,
+                        hostWorkspace
+                    );
+                }
+                catch (Exception ex)
+                {
+                    await Fail(
+                            bus,
+                            command,
+                            actor,
+                            CannotStartReason(
+                                style,
+                                asked: "SSH keys for script container",
+                                found: ex.Message,
+                                runtime: null
+                            ),
+                            runToken,
+                            expectedItemStatus: TrackedWorkItemStatuses.Claimed
+                        )
+                        .ConfigureAwait(false);
+                    accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                    return;
+                }
+
+                dockerArgs.Add(image);
+
+                processExecutable = "docker";
+                processArguments = dockerArgs;
                 startReason = "script started";
                 metadataReason = "record script image and workspace";
                 runMetadata = new JsonObject
@@ -613,6 +645,114 @@ public static class ExecuteHarnessHandler
 
         relativePath = Path.Combine(segments);
         return true;
+    }
+
+    internal static void AppendScriptSshMounts(
+        List<string> dockerArgs,
+        DockerSshOptions ssh,
+        string workspace,
+        string hostWorkspace
+    )
+    {
+        var keys = ssh.Keys.Where(static k => !string.IsNullOrWhiteSpace(k))
+            .Select(static k => k.Trim())
+            .ToArray();
+        if (keys.Length == 0)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(ssh.HostDirectory))
+        {
+            throw new InvalidOperationException(
+                "Bifrost:Docker:Ssh:HostDirectory is required when Keys are configured"
+            );
+        }
+
+        var hostDirectory = ssh.HostDirectory.Trim();
+        foreach (var key in keys)
+        {
+            if (
+                key.Contains('/', StringComparison.Ordinal)
+                || key.Contains('\\', StringComparison.Ordinal)
+                || key is "." or ".."
+            )
+            {
+                throw new InvalidOperationException(
+                    $"SSH key name '{key}' must be a plain filename under HostDirectory"
+                );
+            }
+
+            var hostKeyPath = Path.Combine(hostDirectory, key);
+            if (!File.Exists(hostKeyPath))
+            {
+                throw new InvalidOperationException($"SSH key '{hostKeyPath}' was not found");
+            }
+
+            dockerArgs.Add("-v");
+            dockerArgs.Add($"{hostKeyPath}:/root/.ssh/{key}:ro");
+        }
+
+        var configText = string.IsNullOrWhiteSpace(ssh.Config)
+            ? ""
+            : ssh.Config.Replace("\r\n", "\n", StringComparison.Ordinal);
+        var writtenConfig = EnsureSshConfigDefaults(configText);
+        // Write via the in-container workspace mount; docker -v still needs the host path.
+        var configWorkspacePath = Path.Combine(workspace, ".bifrost", "ssh", "config");
+        var configHostPath = Path.Combine(hostWorkspace, ".bifrost", "ssh", "config");
+        Directory.CreateDirectory(Path.GetDirectoryName(configWorkspacePath)!);
+        File.WriteAllText(configWorkspacePath, writtenConfig);
+        // OpenSSH rejects a config that is group/world-writable.
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                configWorkspacePath,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite
+            );
+        }
+        dockerArgs.Add("-v");
+        dockerArgs.Add($"{configHostPath}:/root/.ssh/config:ro");
+    }
+
+    static string EnsureSshConfigDefaults(string config)
+    {
+        var needsKnownHosts = !config.Contains(
+            "UserKnownHostsFile",
+            StringComparison.OrdinalIgnoreCase
+        );
+        var needsStrictHostKey = !config.Contains(
+            "StrictHostKeyChecking",
+            StringComparison.OrdinalIgnoreCase
+        );
+        if (!needsKnownHosts && !needsStrictHostKey)
+        {
+            return config.Length == 0 ? "\n" : config;
+        }
+
+        var preamble = new StringBuilder();
+        if (needsKnownHosts)
+        {
+            preamble.AppendLine("UserKnownHostsFile /root/.ssh/known_hosts");
+        }
+
+        if (needsStrictHostKey)
+        {
+            preamble.AppendLine("StrictHostKeyChecking accept-new");
+        }
+
+        if (config.Length == 0)
+        {
+            return preamble.ToString();
+        }
+
+        preamble.AppendLine();
+        preamble.Append(config);
+        if (!config.EndsWith('\n'))
+        {
+            preamble.AppendLine();
+        }
+
+        return preamble.ToString();
     }
 
     static string EnsureSharedWorkspace(string baseDirectory, string relativePath)

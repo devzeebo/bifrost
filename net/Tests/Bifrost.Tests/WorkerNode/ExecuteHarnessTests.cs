@@ -285,10 +285,148 @@ public class ExecuteHarnessTests
         ctx.Runner.LastArguments.ShouldContain("--name");
         ctx.Runner.LastArguments.ShouldContain(DockerContainerName.ForRun(ctx.Command.RunId));
         ctx.Runner.LastArguments.ShouldContain($"{hostRoot}/{ctx.Command.RunId:D}:/workspace");
+        ctx.Runner.LastArguments.ShouldNotContain(a => a.Contains("/root/.ssh/", StringComparison.Ordinal));
 
         var bodyPath = Path.Combine(ctx.Runner.LastWorkingDirectory!, "body.mjs");
         (await File.ReadAllTextAsync(bodyPath)).ShouldBe(body);
         ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task script_node_mounts_configured_ssh_keys_into_container_home()
+    {
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        var body = "export const handler = () => ({ ok: true });";
+        ctx.Bus.SeedWorkItemData(
+            ctx.Command.WorkItemId,
+            new JsonObject
+            {
+                ["node"] = new JsonObject
+                {
+                    ["style"] = "script",
+                    ["spec"] = new JsonObject
+                    {
+                        ["image"] = "bifrost/node",
+                        ["body"] = body,
+                    },
+                },
+            }
+        );
+
+        // Same path for working dir and host root mirrors production bind mounts.
+        var hostRoot = Path.Combine(Path.GetTempPath(), $"host-ws-{Guid.NewGuid():N}");
+        var sshDir = Path.Combine(Path.GetTempPath(), $"ssh-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(sshDir);
+        var keyPath = Path.Combine(sshDir, "improving");
+        await File.WriteAllTextAsync(keyPath, "fake-key\n");
+
+        var harnessOptions = Options.Create(
+            new HarnessHostOptions
+            {
+                Identity = "test-harness",
+                WorkingDirectory = hostRoot,
+            }
+        );
+        var dockerOptions = Options.Create(
+            new DockerHostOptions
+            {
+                HostWorkspaceRoot = hostRoot,
+                Ssh = new DockerSshOptions
+                {
+                    HostDirectory = sshDir,
+                    Keys = ["improving"],
+                    Config = """
+                        Host improving
+                          HostName ssh.dev.azure.com
+                          IdentityFile /root/.ssh/improving
+                          IdentitiesOnly yes
+                        """,
+                },
+            }
+        );
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            harnessOptions,
+            dockerOptions,
+            CancellationToken.None
+        );
+
+        var hostWorkspace = Path.Combine(hostRoot, ctx.Command.RunId.ToString("D"));
+        var configHostPath = Path.Combine(hostWorkspace, ".bifrost", "ssh", "config");
+        File.Exists(configHostPath).ShouldBeTrue();
+        var writtenConfig = await File.ReadAllTextAsync(configHostPath);
+        writtenConfig.ShouldContain("UserKnownHostsFile /root/.ssh/known_hosts");
+        writtenConfig.ShouldContain("StrictHostKeyChecking accept-new");
+        writtenConfig.ShouldContain("Host improving");
+
+        ctx.Runner.LastArguments.ShouldNotBeNull();
+        ctx.Runner.LastArguments.ShouldContain($"{keyPath}:/root/.ssh/improving:ro");
+        ctx.Runner.LastArguments.ShouldContain($"{configHostPath}:/root/.ssh/config:ro");
+        ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task script_node_fails_when_configured_ssh_key_is_missing()
+    {
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        ctx.Bus.SeedWorkItemData(
+            ctx.Command.WorkItemId,
+            new JsonObject
+            {
+                ["node"] = new JsonObject
+                {
+                    ["style"] = "script",
+                    ["spec"] = new JsonObject
+                    {
+                        ["image"] = "bifrost/node",
+                        ["body"] = "export const handler = () => ({ ok: true });",
+                    },
+                },
+            }
+        );
+
+        var hostRoot = Path.Combine(Path.GetTempPath(), $"host-ws-{Guid.NewGuid():N}");
+        var sshDir = Path.Combine(Path.GetTempPath(), $"ssh-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(sshDir);
+
+        var dockerOptions = Options.Create(
+            new DockerHostOptions
+            {
+                HostWorkspaceRoot = hostRoot,
+                Ssh = new DockerSshOptions
+                {
+                    HostDirectory = sshDir,
+                    Keys = ["missing-key"],
+                    Config = "Host *\n",
+                },
+            }
+        );
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            ctx.Options,
+            dockerOptions,
+            CancellationToken.None
+        );
+
+        ctx.Runner.LastExecutable.ShouldBeNull();
+        var fail = ctx.Bus.Published.OfType<FailTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
+        fail.Reason.ShouldContain("missing-key");
     }
 
     [Fact]
