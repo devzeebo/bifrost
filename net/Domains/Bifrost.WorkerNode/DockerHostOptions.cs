@@ -5,8 +5,10 @@ public sealed class DockerHostOptions
     public const string SectionName = "Bifrost:Docker";
 
     /// <summary>
-    /// Absolute workspace root on the Docker host. Used for <c>docker run -v</c>.
-    /// When empty, the in-container working directory path is used (same-path bind mounts).
+    /// Absolute workspace root for nested <c>docker run -v</c> sources.
+    /// When empty (Sysbox DinD default), the worker's <c>WorkingDirectory</c> is used
+    /// so mounts are same-path inside the worker. Set only when the nested daemon
+    /// sees a different path layout than the worker process.
     /// </summary>
     public string HostWorkspaceRoot { get; set; } = "";
 
@@ -16,9 +18,9 @@ public sealed class DockerHostOptions
 public sealed class DockerSshOptions
 {
     /// <summary>
-    /// Absolute host path to the SSH directory (typically the user's <c>~/.ssh</c>).
-    /// Compose must bind-mount this same path into the worker so Docker-outside-Docker
-    /// <c>-v</c> arguments resolve on the host.
+    /// Absolute path to the SSH directory as seen inside the worker (typically the
+    /// user's <c>~/.ssh</c> bind-mounted at the same absolute path). Nested
+    /// <c>docker run -v</c> uses this path directly under Sysbox DinD.
     /// </summary>
     public string HostDirectory { get; set; } = "";
 

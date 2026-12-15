@@ -5,6 +5,7 @@ using Bifrost.Gateway;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
+using Bifrost.Runs;
 using Bifrost.TrackedWorkItems;
 using Bifrost.WorkerNodes;
 using JasperFx;
@@ -71,9 +72,23 @@ builder.Services.AddMessageBus();
 builder.Services.AddTrackedWorkItemBusQueries();
 builder.Services.AddGatewayQuota(builder.Configuration);
 builder.Services.AddWorkerLiveness(builder.Configuration);
+builder.Services.AddSingleton<IRunExecutionLogHub, RunExecutionLogHub>();
+builder.Services.AddMessageBusSubscriber<RunExecutionLogChunk>(
+    async (sp, message, _) =>
+    {
+        await sp.GetRequiredService<IRunExecutionLogHub>().BroadcastChunk(message);
+    }
+);
+builder.Services.AddMessageBusSubscriber<RunExecutionLogEnded>(
+    async (sp, message, _) =>
+    {
+        await sp.GetRequiredService<IRunExecutionLogHub>().BroadcastEnded(message);
+    }
+);
 builder.Services.AddWolverineHttp();
 
 var app = builder.Build();
+app.UseWebSockets();
 
 app.Use(
     async (context, next) =>
@@ -231,6 +246,13 @@ app.Use(
 );
 
 app.MapWolverineEndpoints();
+app.Map(
+    "/runs/{runId:guid}/execution-log",
+    async (HttpContext context, Guid runId, IRunExecutionLogHub hub) =>
+    {
+        await hub.Accept(context, runId);
+    }
+);
 
 if (args is ["codegen", ..])
 {

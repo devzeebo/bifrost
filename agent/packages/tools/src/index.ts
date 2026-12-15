@@ -7,4 +7,5 @@ export {
   parseType,
   prettyTypeScript,
   toJsonSchema,
+  typeDescription,
 } from "../../../../lib/type-schema/src/index.ts";

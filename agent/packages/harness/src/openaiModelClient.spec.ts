@@ -67,11 +67,32 @@ describe("createOpenAIModelClient", () => {
       the_mapped_response_uses_the_rewritten_text,
     },
   });
+
+  test("forwards text.format on the create body", {
+    given: {
+      no_engines,
+      a_structured_text_format,
+    },
+    when: {
+      a_response_is_created,
+    },
+    then: {
+      the_create_call_includes_text_format,
+    },
+  });
 });
 
 type Context = {
   engines: readonly Engine[];
   response: ModelResponse;
+  text?: {
+    readonly format: {
+      readonly type: "json_schema";
+      readonly name: string;
+      readonly strict: true;
+      readonly schema: { readonly [key: string]: unknown };
+    };
+  };
 };
 
 function a_prepare_engine(this: Context) {
@@ -104,6 +125,26 @@ function a_receive_engine(this: Context) {
   ];
 }
 
+function no_engines(this: Context) {
+  this.engines = [];
+}
+
+function a_structured_text_format(this: Context) {
+  this.text = {
+    format: {
+      type: "json_schema",
+      name: "harness_outputs",
+      strict: true,
+      schema: {
+        type: "object",
+        properties: { summary: { type: "string" } },
+        required: ["summary"],
+        additionalProperties: false,
+      },
+    },
+  };
+}
+
 async function a_response_is_created(this: Context) {
   create.mockReset();
   create.mockImplementation(() => ({
@@ -121,6 +162,7 @@ async function a_response_is_created(this: Context) {
     tools: [],
     store: false,
     sessionId: "session-1",
+    ...(this.text === undefined ? {} : { text: this.text }),
   });
 }
 
@@ -128,6 +170,18 @@ function the_create_call_includes_the_header() {
   expect(create).toHaveBeenCalledWith(
     expect.objectContaining({ model: "m1", stream: false, store: false }),
     { headers: { "x-session-affinity": "session-1" } },
+  );
+}
+
+function the_create_call_includes_text_format(this: Context) {
+  expect(create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      model: "m1",
+      stream: false,
+      store: false,
+      text: this.text,
+    }),
+    { headers: {} },
   );
 }
 

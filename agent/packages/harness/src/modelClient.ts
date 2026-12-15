@@ -2,6 +2,7 @@ import type {
   FunctionTool,
   ResponseInputItem,
   ResponseOutputItem,
+  ResponseTextConfig,
 } from "openai/resources/responses/responses.js";
 
 import type { LineUsage } from "./usage.ts";
@@ -13,6 +14,7 @@ export type ModelRequest = {
   readonly store: false;
   readonly sessionId: string;
   readonly instructions?: string;
+  readonly text?: ResponseTextConfig;
 };
 
 export type ModelResponse = {

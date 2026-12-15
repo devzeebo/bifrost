@@ -13,12 +13,24 @@ type Token =
   | { readonly kind: 'string'; readonly value: string }
   | { readonly kind: 'number'; readonly value: number }
   | { readonly kind: 'punct'; readonly value: string }
+  | { readonly kind: 'jsdoc'; readonly value: string }
   | { readonly kind: 'eof' }
 
 const punctChars = new Set(['{', '}', '[', ']', '(', ')', ':', ';', ',', '|', '?', '<', '>', '&'])
 
 const isPunct = (token: Token, value: string): boolean =>
   token.kind === 'punct' && token.value === value
+
+const normalizeJsDoc = (raw: string): string => {
+  const trimmed = raw.trim()
+  if (trimmed === '') {
+    throw new TypeSchemaParseError('JSDoc comment must not be empty')
+  }
+  if (trimmed.includes('*/')) {
+    throw new TypeSchemaParseError('JSDoc description must not contain */')
+  }
+  return trimmed
+}
 
 const tokenize = (input: string): Token[] => {
   const tokens: Token[] = []
@@ -33,6 +45,30 @@ const tokenize = (input: string): Token[] => {
       i += 2
       while (i < input.length && input[i] !== '\n') {
         i += 1
+      }
+      continue
+    }
+    if (ch === '/' && input[i + 1] === '*') {
+      const isJsDoc = input[i + 2] === '*'
+      i += isJsDoc ? 3 : 2
+      let body = ''
+      while (i + 1 < input.length && !(input[i] === '*' && input[i + 1] === '/')) {
+        body += input[i]!
+        i += 1
+      }
+      if (i + 1 >= input.length) {
+        throw new TypeSchemaParseError('Unterminated block comment in type')
+      }
+      i += 2
+      if (isJsDoc) {
+        // Strip a leading * on each line (pretty JSDoc) while keeping text.
+        const cleaned = body
+          .split('\n')
+          .map((line) => line.replace(/^\s*\*\s?/, '').trimEnd())
+          .join('\n')
+          .replace(/^\n+/, '')
+          .replace(/\n+$/, '')
+        tokens.push({ kind: 'jsdoc', value: normalizeJsDoc(cleaned) })
       }
       continue
     }
@@ -102,6 +138,16 @@ const flattenUnion = (members: readonly TypeNode[]): TypeNode[] => {
   return out
 }
 
+const withDocumentation = (description: string | undefined, type: TypeNode): TypeNode => {
+  if (description === undefined) {
+    return type
+  }
+  if (type.kind === 'documented') {
+    throw new TypeSchemaParseError('Nested JSDoc descriptions are not allowed')
+  }
+  return { kind: 'documented', description, type }
+}
+
 class Parser {
   private readonly tokens: Token[]
   private index = 0
@@ -111,7 +157,7 @@ class Parser {
   }
 
   parseTopLevel(): TypeNode {
-    const type = this.parseUnion()
+    const type = this.parseDocumentedUnion()
     if (this.peek().kind !== 'eof') {
       throw new TypeSchemaParseError('Unexpected tokens after type expression')
     }
@@ -139,6 +185,20 @@ class Parser {
     if (!isPunct(token, value)) {
       throw new TypeSchemaParseError(`Expected '${value}'`)
     }
+  }
+
+  private takeJsDoc(): string | undefined {
+    const token = this.peek()
+    if (token.kind !== 'jsdoc') {
+      return undefined
+    }
+    this.advance()
+    return token.value
+  }
+
+  private parseDocumentedUnion(): TypeNode {
+    const description = this.takeJsDoc()
+    return withDocumentation(description, this.parseUnion())
   }
 
   private parseUnion(): TypeNode {
@@ -184,7 +244,7 @@ class Parser {
           return { kind: 'null' }
         case 'Array': {
           this.expectPunct('<')
-          const element = this.parseUnion()
+          const element = this.parseDocumentedUnion()
           this.expectPunct('>')
           return { kind: 'array', element }
         }
@@ -195,7 +255,7 @@ class Parser {
             throw new TypeSchemaParseError("Record key type must be 'string'")
           }
           this.expectPunct(',')
-          const value = this.parseUnion()
+          const value = this.parseDocumentedUnion()
           this.expectPunct('>')
           return { kind: 'record', value }
         }
@@ -221,7 +281,7 @@ class Parser {
     }
     if (isPunct(token, '(')) {
       this.advance()
-      const inner = this.parseUnion()
+      const inner = this.parseDocumentedUnion()
       this.expectPunct(')')
       return inner
     }
@@ -250,8 +310,9 @@ class Parser {
         if (indexSignature !== undefined) {
           throw new TypeSchemaParseError('Only one index signature is allowed')
         }
-        indexSignature = this.parseUnion()
+        indexSignature = this.parseDocumentedUnion()
       } else {
+        const description = this.takeJsDoc()
         const nameToken = this.advance()
         let name: string
         if (nameToken.kind === 'ident') {
@@ -267,8 +328,13 @@ class Parser {
           optional = true
         }
         this.expectPunct(':')
-        const type = this.parseUnion()
-        properties.push({ name, optional, type })
+        const type = this.parseDocumentedUnion()
+        properties.push({
+          name,
+          optional,
+          type,
+          ...(description === undefined ? {} : { description }),
+        })
       }
 
       if (isPunct(this.peek(), ';') || isPunct(this.peek(), ',')) {
@@ -291,13 +357,13 @@ class Parser {
     this.expectPunct('[')
     const elements: TypeNode[] = []
     if (!isPunct(this.peek(), ']')) {
-      elements.push(this.parseUnion())
+      elements.push(this.parseDocumentedUnion())
       while (isPunct(this.peek(), ',')) {
         this.advance()
         if (isPunct(this.peek(), ']')) {
           break
         }
-        elements.push(this.parseUnion())
+        elements.push(this.parseDocumentedUnion())
       }
     }
     this.expectPunct(']')

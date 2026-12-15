@@ -22,7 +22,7 @@ sealed record TupleType(IReadOnlyList<TypeNode> Elements) : TypeNode;
 
 sealed record RecordType(TypeNode Value) : TypeNode;
 
-sealed record ObjectProperty(string Name, bool Optional, TypeNode Type);
+sealed record ObjectProperty(string Name, bool Optional, TypeNode Type, string? Description = null);
 
 sealed record ObjectType(
     IReadOnlyList<ObjectProperty> Properties,
@@ -34,3 +34,6 @@ sealed record ObjectType(
 /// <c>{ id, name, url, defaultBranch }</c>; form/storage is a UUID string.
 /// </summary>
 sealed record RepositoryType : TypeNode;
+
+/// <summary>JSDoc description attached to a type expression.</summary>
+sealed record DocumentedType(string Description, TypeNode Type) : TypeNode;

@@ -99,6 +99,19 @@ describe("createHarness", () => {
     },
   });
 
+  test("passes text.format json_schema on every model request", {
+    given: {
+      structured_output_schema_and_a_tool_then_json,
+    },
+    when: {
+      the_prompt_is_run,
+    },
+    then: {
+      the_run_completes_with_the_text,
+      every_request_includes_the_structured_text_format,
+    },
+  });
+
   test("records response usage on each model line and leaves it out of the next request", {
     given: {
       tool_calls_with_usage_followed_by_text,
@@ -293,6 +306,12 @@ type Context = {
   persistedBeforeSecondTurn: string;
   usage: LineUsage;
   followUpUsage: LineUsage;
+  outputJsonSchema?: {
+    readonly type: "object";
+    readonly properties: Readonly<Record<string, unknown>>;
+    readonly required: readonly string[];
+    readonly additionalProperties: false;
+  };
 };
 
 function scripted(this: Context, responses: readonly ModelResponse[]) {
@@ -316,6 +335,24 @@ function instructions_and_a_text_response(this: Context) {
   this.instructions = "Be brief";
   this.prompt = "Hello";
   this.expectedText = "hello back";
+}
+
+function structured_output_schema_and_a_tool_then_json(this: Context) {
+  scripted.call(this, [
+    functionCalls([{ name: "echo", callId: "call_1" }]),
+    message('{"summary":"done"}'),
+  ]);
+  this.tools = [echoTool(() => "pong")];
+  this.prompt = "Ping";
+  this.expectedText = '{"summary":"done"}';
+  this.outputJsonSchema = {
+    type: "object",
+    properties: {
+      summary: { type: "string", description: "Short summary" },
+    },
+    required: ["summary"],
+    additionalProperties: false,
+  };
 }
 
 function tool_calls_with_usage_followed_by_text(this: Context) {
@@ -491,6 +528,7 @@ async function the_prompt_is_run(this: Context) {
     sessionId: "session",
     ...(this.instructions === undefined ? {} : { instructions: this.instructions }),
     ...(this.maxTurns === undefined ? {} : { maxTurns: this.maxTurns }),
+    ...(this.outputJsonSchema === undefined ? {} : { outputJsonSchema: this.outputJsonSchema }),
   });
   this.result = await harness.run(this.prompt);
 }
@@ -612,6 +650,21 @@ function the_request_includes_the_prompt_and_instructions(this: Context) {
   expect(request?.instructions).toBe("Be brief");
   expect(request?.input[0]).toEqual({ role: "user", content: "Hello" });
   expect(request?.tools).toEqual([]);
+  expect(request?.text).toBeUndefined();
+}
+
+function every_request_includes_the_structured_text_format(this: Context) {
+  expect(this.requests).toHaveLength(2);
+  for (const request of this.requests) {
+    expect(request.text).toEqual({
+      format: {
+        type: "json_schema",
+        name: "harness_outputs",
+        strict: true,
+        schema: this.outputJsonSchema,
+      },
+    });
+  }
 }
 
 function each_model_line_keeps_its_response_usage(this: Context) {

@@ -18,9 +18,12 @@ export type TypeNode =
   | { readonly kind: 'record'; readonly value: TypeNode }
   /** Registered Projects repository; runtime value is `{id,name,url,defaultBranch}`, form/storage is a UUID string. */
   | { readonly kind: 'repository' }
+  /** JSDoc description attached to a type expression (e.g. documented string). */
+  | { readonly kind: 'documented'; readonly description: string; readonly type: TypeNode }
 
 export type PropertyNode = {
   readonly name: string
   readonly optional: boolean
   readonly type: TypeNode
+  readonly description?: string
 }

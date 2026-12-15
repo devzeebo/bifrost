@@ -30,7 +30,45 @@ static class TypeParser
 
     sealed record PunctToken(char Value) : Token;
 
+    sealed record JsDocToken(string Value) : Token;
+
     sealed record EofToken : Token;
+
+    static string NormalizeJsDoc(string raw)
+    {
+        var trimmed = raw.Trim();
+        if (trimmed.Length == 0)
+        {
+            throw new TypeSchemaException("JSDoc comment must not be empty");
+        }
+
+        if (trimmed.Contains("*/", StringComparison.Ordinal))
+        {
+            throw new TypeSchemaException("JSDoc description must not contain */");
+        }
+
+        return trimmed;
+    }
+
+    static string StripLeadingJsDocStar(string line)
+    {
+        var i = 0;
+        while (i < line.Length && char.IsWhiteSpace(line[i]))
+        {
+            i += 1;
+        }
+
+        if (i < line.Length && line[i] == '*')
+        {
+            i += 1;
+            if (i < line.Length && line[i] == ' ')
+            {
+                i += 1;
+            }
+        }
+
+        return line[i..].TrimEnd();
+    }
 
     static List<Token> Tokenize(string input)
     {
@@ -51,6 +89,38 @@ static class TypeParser
                 while (i < input.Length && input[i] != '\n')
                 {
                     i += 1;
+                }
+
+                continue;
+            }
+
+            if (ch == '/' && i + 1 < input.Length && input[i + 1] == '*')
+            {
+                var isJsDoc = i + 2 < input.Length && input[i + 2] == '*';
+                i += isJsDoc ? 3 : 2;
+                var body = new System.Text.StringBuilder();
+                while (i + 1 < input.Length && !(input[i] == '*' && input[i + 1] == '/'))
+                {
+                    body.Append(input[i]);
+                    i += 1;
+                }
+
+                if (i + 1 >= input.Length)
+                {
+                    throw new TypeSchemaException("Unterminated block comment in type");
+                }
+
+                i += 2;
+                if (isJsDoc)
+                {
+                    var lines = body.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                    for (var lineIndex = 0; lineIndex < lines.Length; lineIndex++)
+                    {
+                        lines[lineIndex] = StripLeadingJsDocStar(lines[lineIndex]);
+                    }
+
+                    var cleaned = string.Join('\n', lines).Trim('\n');
+                    tokens.Add(new JsDocToken(NormalizeJsDoc(cleaned)));
                 }
 
                 continue;
@@ -150,7 +220,7 @@ static class TypeParser
 
         public TypeNode ParseTopLevel()
         {
-            var type = ParseUnion();
+            var type = ParseDocumentedUnion();
             if (Peek() is not EofToken)
             {
                 throw new TypeSchemaException("Unexpected tokens after type expression");
@@ -184,6 +254,34 @@ static class TypeParser
         }
 
         bool IsPunct(Token token, char value) => token is PunctToken punct && punct.Value == value;
+
+        string? TakeJsDoc()
+        {
+            if (Peek() is not JsDocToken jsDoc)
+            {
+                return null;
+            }
+
+            Advance();
+            return jsDoc.Value;
+        }
+
+        static TypeNode WithDocumentation(string? description, TypeNode type)
+        {
+            if (description is null)
+            {
+                return type;
+            }
+
+            if (type is DocumentedType)
+            {
+                throw new TypeSchemaException("Nested JSDoc descriptions are not allowed");
+            }
+
+            return new DocumentedType(description, type);
+        }
+
+        TypeNode ParseDocumentedUnion() => WithDocumentation(TakeJsDoc(), ParseUnion());
 
         TypeNode ParseUnion()
         {
@@ -257,7 +355,7 @@ static class TypeParser
             if (IsPunct(token, '('))
             {
                 Advance();
-                var inner = ParseUnion();
+                var inner = ParseDocumentedUnion();
                 ExpectPunct(')');
                 return inner;
             }
@@ -268,7 +366,7 @@ static class TypeParser
         TypeNode ParseArrayGeneric()
         {
             ExpectPunct('<');
-            var element = ParseUnion();
+            var element = ParseDocumentedUnion();
             ExpectPunct('>');
             return new ArrayType(element);
         }
@@ -283,7 +381,7 @@ static class TypeParser
             }
 
             ExpectPunct(',');
-            var value = ParseUnion();
+            var value = ParseDocumentedUnion();
             ExpectPunct('>');
             return new RecordType(value);
         }
@@ -317,10 +415,11 @@ static class TypeParser
                         throw new TypeSchemaException("Only one index signature is allowed");
                     }
 
-                    indexSignature = ParseUnion();
+                    indexSignature = ParseDocumentedUnion();
                 }
                 else
                 {
+                    var description = TakeJsDoc();
                     var nameToken = Advance();
                     var name = nameToken switch
                     {
@@ -336,7 +435,9 @@ static class TypeParser
                     }
 
                     ExpectPunct(':');
-                    properties.Add(new ObjectProperty(name, optional, ParseUnion()));
+                    properties.Add(
+                        new ObjectProperty(name, optional, ParseDocumentedUnion(), description)
+                    );
                 }
 
                 if (IsPunct(Peek(), ';') || IsPunct(Peek(), ','))
@@ -361,7 +462,7 @@ static class TypeParser
             var elements = new List<TypeNode>();
             if (!IsPunct(Peek(), ']'))
             {
-                elements.Add(ParseUnion());
+                elements.Add(ParseDocumentedUnion());
                 while (IsPunct(Peek(), ','))
                 {
                     Advance();
@@ -370,7 +471,7 @@ static class TypeParser
                         break;
                     }
 
-                    elements.Add(ParseUnion());
+                    elements.Add(ParseDocumentedUnion());
                 }
             }
 

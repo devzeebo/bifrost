@@ -19,8 +19,9 @@ namespace Internal.Generated.WolverineHandlers
         private readonly Bifrost.WorkerNode.WorkerNodeIdentity _workerNodeIdentity;
         private readonly Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.HarnessHostOptions> _optionsOfHarnessHostOptions;
         private readonly Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.DockerHostOptions> _optionsOfDockerHostOptions;
+        private readonly Bifrost.WorkerNode.IExecutionLogBroker _executionLogBroker;
 
-        public ExecuteHarnessHandler468362748(Bifrost.MessageBus.IBifrostBus bifrostBus, Bifrost.WorkerNode.HarnessExecutionSlot harnessExecutionSlot, Bifrost.WorkerNode.IHarnessAcceptStore harnessAcceptStore, Bifrost.WorkerNode.IHarnessProcessRunner harnessProcessRunner, Bifrost.WorkerNode.IHarnessRunGate harnessRunGate, Bifrost.WorkerNode.ISkillDocumentCache skillDocumentCache, Bifrost.WorkerNode.WorkerNodeIdentity workerNodeIdentity, Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.HarnessHostOptions> optionsOfHarnessHostOptions, Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.DockerHostOptions> optionsOfDockerHostOptions)
+        public ExecuteHarnessHandler468362748(Bifrost.MessageBus.IBifrostBus bifrostBus, Bifrost.WorkerNode.HarnessExecutionSlot harnessExecutionSlot, Bifrost.WorkerNode.IHarnessAcceptStore harnessAcceptStore, Bifrost.WorkerNode.IHarnessProcessRunner harnessProcessRunner, Bifrost.WorkerNode.IHarnessRunGate harnessRunGate, Bifrost.WorkerNode.ISkillDocumentCache skillDocumentCache, Bifrost.WorkerNode.WorkerNodeIdentity workerNodeIdentity, Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.HarnessHostOptions> optionsOfHarnessHostOptions, Microsoft.Extensions.Options.IOptions<Bifrost.WorkerNode.DockerHostOptions> optionsOfDockerHostOptions, Bifrost.WorkerNode.IExecutionLogBroker executionLogBroker)
         {
             _bifrostBus = bifrostBus;
             _harnessExecutionSlot = harnessExecutionSlot;
@@ -31,6 +32,7 @@ namespace Internal.Generated.WolverineHandlers
             _workerNodeIdentity = workerNodeIdentity;
             _optionsOfHarnessHostOptions = optionsOfHarnessHostOptions;
             _optionsOfDockerHostOptions = optionsOfDockerHostOptions;
+            _executionLogBroker = executionLogBroker;
         }
 
 
@@ -44,7 +46,7 @@ namespace Internal.Generated.WolverineHandlers
             System.Diagnostics.Activity.Current?.SetTag("handler.type", "Bifrost.WorkerNode.ExecuteHarnessHandler");
             
             // The actual message execution
-            await Bifrost.WorkerNode.ExecuteHarnessHandler.Handle(executeHarness, _bifrostBus, _workerNodeIdentity, _harnessAcceptStore, _harnessRunGate, _harnessExecutionSlot, _harnessProcessRunner, _skillDocumentCache, _optionsOfHarnessHostOptions, _optionsOfDockerHostOptions, cancellation).ConfigureAwait(false);
+            await Bifrost.WorkerNode.ExecuteHarnessHandler.Handle(executeHarness, _bifrostBus, _workerNodeIdentity, _harnessAcceptStore, _harnessRunGate, _harnessExecutionSlot, _harnessProcessRunner, _skillDocumentCache, _optionsOfHarnessHostOptions, _optionsOfDockerHostOptions, _executionLogBroker, cancellation).ConfigureAwait(false);
 
         }
 

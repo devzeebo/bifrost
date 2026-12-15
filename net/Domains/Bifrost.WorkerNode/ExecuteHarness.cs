@@ -19,6 +19,8 @@ public sealed record ExecuteHarness
 public static class ExecuteHarnessHandler
 {
     public const string BifrostNodeImage = "bifrost/node";
+    public const string ContainerInput = "/agent/input";
+    public const string ContainerOutput = "/agent/output";
     const int TranscriptByteCap = 256 * 1024;
 
     public static async Task Handle(
@@ -32,6 +34,7 @@ public static class ExecuteHarnessHandler
         ISkillDocumentCache skills,
         IOptions<HarnessHostOptions> harnessOptions,
         IOptions<DockerHostOptions> dockerOptions,
+        IExecutionLogBroker executionLogs,
         CancellationToken cancellationToken
     )
     {
@@ -129,28 +132,21 @@ public static class ExecuteHarnessHandler
                 ? EnsureSharedWorkspace(opts.WorkingDirectory, workspaceRelativePath)
                 : PrepareWorkspace(opts.WorkingDirectory, command.RunId);
 
-            var skillPlaceError = await PlaceSkills(
-                    bus,
-                    skills,
-                    workItem.Data,
-                    workspace,
-                    runToken
-                )
-                .ConfigureAwait(false);
-            if (skillPlaceError is not null)
-            {
-                await Fail(
-                        bus,
-                        command,
-                        actor,
-                        skillPlaceError,
-                        runToken,
-                        expectedItemStatus: TrackedWorkItemStatuses.Claimed
-                    )
-                    .ConfigureAwait(false);
-                accepts.MarkConcluded(command.WorkItemId, command.RunId);
-                return;
-            }
+            string? processExecutable;
+            IReadOnlyList<string> processArguments;
+            string startReason;
+            string metadataReason;
+            JsonObject runMetadata;
+            // Scripts keep artifacts on the workspace bind; harness uses /agent/output staging.
+            string artifactRoot;
+
+            var hostRoot = string.IsNullOrWhiteSpace(dockerOptions.Value.HostWorkspaceRoot)
+                ? opts.WorkingDirectory
+                : dockerOptions.Value.HostWorkspaceRoot;
+            var hostWorkspace = Path.Combine(
+                hostRoot,
+                workspaceRelativePath ?? command.RunId.ToString("D")
+            );
 
             var spec = new JsonObject
             {
@@ -159,23 +155,7 @@ public static class ExecuteHarnessHandler
                 ["data"] = workItem.Data.DeepClone(),
                 ["metadata"] = workItem.Metadata.DeepClone(),
             };
-            await File.WriteAllTextAsync(
-                    Path.Combine(workspace, "run-spec.json"),
-                    spec.ToJsonString(new JsonSerializerOptions { WriteIndented = true }),
-                    runToken
-                )
-                .ConfigureAwait(false);
-
-            string? processExecutable = null;
-            IReadOnlyList<string>? processArguments = null;
-            var startReason = "harness started";
-            var metadataReason = "record harness and workspace";
-            var runMetadata = new JsonObject
-            {
-                ["harness"] = opts.Identity,
-                ["workspace"] = workspace,
-                ["specFingerprint"] = Fingerprint(workItem.Data),
-            };
+            var specJson = spec.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
 
             if (script is not null)
             {
@@ -222,6 +202,36 @@ public static class ExecuteHarnessHandler
                     return;
                 }
 
+                var skillPlaceError = await PlaceSkills(
+                        bus,
+                        skills,
+                        workItem.Data,
+                        workspace,
+                        runToken
+                    )
+                    .ConfigureAwait(false);
+                if (skillPlaceError is not null)
+                {
+                    await Fail(
+                            bus,
+                            command,
+                            actor,
+                            skillPlaceError,
+                            runToken,
+                            expectedItemStatus: TrackedWorkItemStatuses.Claimed
+                        )
+                        .ConfigureAwait(false);
+                    accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                    return;
+                }
+
+                await File.WriteAllTextAsync(
+                        Path.Combine(workspace, "run-spec.json"),
+                        specJson,
+                        runToken
+                    )
+                    .ConfigureAwait(false);
+
                 await File.WriteAllTextAsync(
                         Path.Combine(workspace, "body.mjs"),
                         script.Body,
@@ -229,27 +239,12 @@ public static class ExecuteHarnessHandler
                     )
                     .ConfigureAwait(false);
 
-                var hostRoot = string.IsNullOrWhiteSpace(dockerOptions.Value.HostWorkspaceRoot)
-                    ? opts.WorkingDirectory
-                    : dockerOptions.Value.HostWorkspaceRoot;
-                var hostWorkspace = Path.Combine(
-                    hostRoot,
-                    workspaceRelativePath ?? command.RunId.ToString("D")
+                var dockerArgs = BuildNodeContainerArgs(
+                    command.RunId,
+                    hostWorkspace,
+                    opts.Environment,
+                    harnessEntrypoint: false
                 );
-
-                List<string> dockerArgs =
-                [
-                    "run",
-                    "--rm",
-                    "--name",
-                    DockerContainerName.ForRun(command.RunId),
-                    "-v",
-                    $"{hostWorkspace}:/workspace",
-                    "-w",
-                    "/workspace",
-                    "-e",
-                    "BIFROST_WORKSPACE=/workspace",
-                ];
 
                 try
                 {
@@ -286,9 +281,69 @@ public static class ExecuteHarnessHandler
                 processArguments = dockerArgs;
                 startReason = "script started";
                 metadataReason = "record script image and workspace";
+                artifactRoot = workspace;
                 runMetadata = new JsonObject
                 {
                     ["image"] = image,
+                    ["workspace"] = workspace,
+                    ["hostWorkspace"] = hostWorkspace,
+                    ["specFingerprint"] = Fingerprint(workItem.Data),
+                };
+            }
+            else
+            {
+                var inputHost = CreateIoStagingDirectory("input");
+                var outputHost = CreateIoStagingDirectory("output");
+
+                var skillPlaceError = await PlaceSkills(
+                        bus,
+                        skills,
+                        workItem.Data,
+                        inputHost,
+                        runToken
+                    )
+                    .ConfigureAwait(false);
+                if (skillPlaceError is not null)
+                {
+                    await Fail(
+                            bus,
+                            command,
+                            actor,
+                            skillPlaceError,
+                            runToken,
+                            expectedItemStatus: TrackedWorkItemStatuses.Claimed
+                        )
+                        .ConfigureAwait(false);
+                    accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                    return;
+                }
+
+                await File.WriteAllTextAsync(
+                        Path.Combine(inputHost, "run-spec.json"),
+                        specJson,
+                        runToken
+                    )
+                    .ConfigureAwait(false);
+
+                var dockerArgs = BuildHarnessContainerArgs(
+                    command.RunId,
+                    hostWorkspace,
+                    inputHost,
+                    outputHost,
+                    opts.Environment
+                );
+                dockerArgs.Add(BifrostNodeImage);
+                dockerArgs.Add("/opt/bifrost/run-harness.mjs");
+
+                processExecutable = "docker";
+                processArguments = dockerArgs;
+                startReason = "harness started";
+                metadataReason = "record harness image and workspace";
+                artifactRoot = outputHost;
+                runMetadata = new JsonObject
+                {
+                    ["image"] = BifrostNodeImage,
+                    ["harness"] = opts.Identity,
                     ["workspace"] = workspace,
                     ["hostWorkspace"] = hostWorkspace,
                     ["specFingerprint"] = Fingerprint(workItem.Data),
@@ -326,47 +381,63 @@ public static class ExecuteHarnessHandler
                 return;
             }
 
-            var result = await runner
-                .Run(
-                    workspace,
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["BIFROST_WORK_ITEM_ID"] = command.WorkItemId.ToString("D"),
-                        ["BIFROST_RUN_ID"] = command.RunId.ToString("D"),
-                        ["BIFROST_WORKSPACE"] = workspace,
-                    },
-                    runToken,
-                    processExecutable,
-                    processArguments
+            executionLogs.RegisterRun(
+                command.RunId,
+                command.WorkItemId,
+                new ExecutionLogPaths(
+                    Path.Combine(workspace, HarnessProcessRunner.StdoutLogFileName),
+                    Path.Combine(workspace, HarnessProcessRunner.StderrLogFileName),
+                    Path.Combine(artifactRoot, "transcripts")
                 )
-                .ConfigureAwait(false);
+            );
 
-            if (!await StillHeld(bus, identity.Id, command).ConfigureAwait(false))
+            try
             {
-                accepts.MarkConcluded(command.WorkItemId, command.RunId);
-                return;
-            }
+                var result = await runner
+                    .Run(
+                        workspace,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["BIFROST_WORK_ITEM_ID"] = command.WorkItemId.ToString("D"),
+                            ["BIFROST_RUN_ID"] = command.RunId.ToString("D"),
+                        },
+                        runToken,
+                        processExecutable,
+                        processArguments
+                    )
+                    .ConfigureAwait(false);
 
-            if (!await RunStillOpen(bus, command).ConfigureAwait(false))
+                if (!await StillHeld(bus, identity.Id, command).ConfigureAwait(false))
+                {
+                    accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                    return;
+                }
+
+                if (!await RunStillOpen(bus, command).ConfigureAwait(false))
+                {
+                    accepts.MarkConcluded(command.WorkItemId, command.RunId);
+                    return;
+                }
+
+                await ReportOutcome(
+                        bus,
+                        command,
+                        actor,
+                        result,
+                        style,
+                        script,
+                        opts,
+                        artifactRoot,
+                        workItem.Data,
+                        runToken
+                    )
+                    .ConfigureAwait(false);
+                accepts.MarkConcluded(command.WorkItemId, command.RunId);
+            }
+            finally
             {
-                accepts.MarkConcluded(command.WorkItemId, command.RunId);
-                return;
+                executionLogs.CompleteRun(command.RunId);
             }
-
-            await ReportOutcome(
-                    bus,
-                    command,
-                    actor,
-                    result,
-                    style,
-                    script,
-                    opts,
-                    workspace,
-                    workItem.Data,
-                    runToken
-                )
-                .ConfigureAwait(false);
-            accepts.MarkConcluded(command.WorkItemId, command.RunId);
         }
         catch (OperationCanceledException)
             when (runToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -647,6 +718,79 @@ public static class ExecuteHarnessHandler
         return true;
     }
 
+    internal static List<string> BuildNodeContainerArgs(
+        Guid runId,
+        string hostWorkspace,
+        IReadOnlyDictionary<string, string> harnessEnvironment,
+        bool harnessEntrypoint
+    )
+    {
+        List<string> dockerArgs =
+        [
+            "run",
+            "--rm",
+            "--name",
+            DockerContainerName.ForRun(runId),
+            "-v",
+            $"{hostWorkspace}:/workspace",
+            "-w",
+            "/workspace",
+            "-e",
+            "BIFROST_WORKSPACE=/workspace",
+            "-e",
+            "BIFROST_AGENT_ROOT=/opt/bifrost/agent",
+        ];
+
+        foreach (var (key, value) in harnessEnvironment)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                continue;
+            }
+
+            dockerArgs.Add("-e");
+            dockerArgs.Add($"{key}={value}");
+        }
+
+        if (harnessEntrypoint)
+        {
+            dockerArgs.Add("--entrypoint");
+            dockerArgs.Add("node");
+        }
+
+        return dockerArgs;
+    }
+
+    internal static List<string> BuildHarnessContainerArgs(
+        Guid runId,
+        string hostWorkspace,
+        string inputHost,
+        string outputHost,
+        IReadOnlyDictionary<string, string> harnessEnvironment
+    )
+    {
+        var dockerArgs = BuildNodeContainerArgs(
+            runId,
+            hostWorkspace,
+            harnessEnvironment,
+            harnessEntrypoint: true
+        );
+        dockerArgs.Add("-v");
+        dockerArgs.Add($"{inputHost}:{ContainerInput}:ro");
+        dockerArgs.Add("-v");
+        dockerArgs.Add($"{outputHost}:{ContainerOutput}");
+        dockerArgs.Add("-e");
+        dockerArgs.Add($"BIFROST_INPUT={ContainerInput}");
+        dockerArgs.Add("-e");
+        dockerArgs.Add($"BIFROST_OUTPUT={ContainerOutput}");
+        return dockerArgs;
+    }
+
+    static string CreateIoStagingDirectory(string kind)
+    {
+        return Directory.CreateTempSubdirectory($"bifrost-{kind}-").FullName;
+    }
+
     internal static void AppendScriptSshMounts(
         List<string> dockerArgs,
         DockerSshOptions ssh,
@@ -697,9 +841,9 @@ public static class ExecuteHarnessHandler
             ? ""
             : ssh.Config.Replace("\r\n", "\n", StringComparison.Ordinal);
         var writtenConfig = EnsureSshConfigDefaults(configText);
-        // Write via the in-container workspace mount; docker -v still needs the host path.
+        // Write under the worker workspace; nested docker -v uses the same path (Sysbox DinD).
         var configWorkspacePath = Path.Combine(workspace, ".bifrost", "ssh", "config");
-        var configHostPath = Path.Combine(hostWorkspace, ".bifrost", "ssh", "config");
+        var configMountPath = Path.Combine(hostWorkspace, ".bifrost", "ssh", "config");
         Directory.CreateDirectory(Path.GetDirectoryName(configWorkspacePath)!);
         File.WriteAllText(configWorkspacePath, writtenConfig);
         // OpenSSH rejects a config that is group/world-writable.
@@ -711,7 +855,7 @@ public static class ExecuteHarnessHandler
             );
         }
         dockerArgs.Add("-v");
-        dockerArgs.Add($"{configHostPath}:/root/.ssh/config:ro");
+        dockerArgs.Add($"{configMountPath}:/root/.ssh/config:ro");
     }
 
     static string EnsureSshConfigDefaults(string config)
@@ -808,12 +952,12 @@ public static class ExecuteHarnessHandler
         string style,
         ScriptWorkload? script,
         HarnessHostOptions opts,
-        string workspace,
+        string artifactRoot,
         JsonNode issuedData,
         CancellationToken cancellationToken
     )
     {
-        await RecordExecution(bus, command, actor, style, result, workspace, cancellationToken)
+        await RecordExecution(bus, command, actor, style, result, artifactRoot, cancellationToken)
             .ConfigureAwait(false);
 
         if (result.TimedOut)
@@ -835,7 +979,7 @@ public static class ExecuteHarnessHandler
             var asked =
                 style == "script"
                     ? $"image '{script?.Image ?? BifrostNodeImage}' with script body"
-                    : $"harness '{opts.Identity}' command '{opts.Executable ?? "(none)"}'";
+                    : $"image '{BifrostNodeImage}' harness entrypoint";
             await Fail(
                     bus,
                     command,
@@ -860,9 +1004,7 @@ public static class ExecuteHarnessHandler
                     actor,
                     CannotStartReason(
                         style,
-                        asked: style == "script"
-                            ? $"image '{script?.Image ?? BifrostNodeImage}'"
-                            : $"harness '{opts.Identity}'",
+                        asked: $"image '{script?.Image ?? BifrostNodeImage}'",
                         found: "process ended without a clean exit",
                         runtime: result.StartError
                     ),
@@ -886,7 +1028,7 @@ public static class ExecuteHarnessHandler
         }
 
         var ports = OutputPortValidation.ReadPortsFromIssuedData(issuedData);
-        var outputsPath = Path.Combine(workspace, OutputPortValidation.OutputsFileName);
+        var outputsPath = Path.Combine(artifactRoot, OutputPortValidation.OutputsFileName);
         JsonNode? returned = null;
         if (File.Exists(outputsPath))
         {
@@ -1016,11 +1158,11 @@ public static class ExecuteHarnessHandler
         string actor,
         string style,
         HarnessProcessResult result,
-        string workspace,
+        string artifactRoot,
         CancellationToken cancellationToken
     )
     {
-        var (transcript, truncated) = await TryReadTranscript(workspace, cancellationToken)
+        var (transcript, truncated) = await TryReadTranscript(artifactRoot, cancellationToken)
             .ConfigureAwait(false);
         var execution = new JsonObject
         {
@@ -1057,11 +1199,11 @@ public static class ExecuteHarnessHandler
     }
 
     static async Task<(string? Text, bool Truncated)> TryReadTranscript(
-        string workspace,
+        string artifactRoot,
         CancellationToken cancellationToken
     )
     {
-        var transcriptsDir = Path.Combine(workspace, "transcripts");
+        var transcriptsDir = Path.Combine(artifactRoot, "transcripts");
         if (!Directory.Exists(transcriptsDir))
         {
             return (null, false);

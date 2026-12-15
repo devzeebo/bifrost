@@ -138,11 +138,16 @@ const objectFromSchema = (schema: Record<string, unknown>): TypeNode => {
     return { kind: 'record', value: indexSignature }
   }
 
-  const properties = propertyNames.map((name) => ({
-    name,
-    optional: !required.has(name),
-    type: jsonSchemaToType((propertiesObj as Record<string, JsonSchema>)[name]!),
-  }))
+  const properties = propertyNames.map((name) => {
+    const propertySchema = (propertiesObj as Record<string, JsonSchema>)[name]!
+    const description = readDescription(propertySchema)
+    return {
+      name,
+      optional: !required.has(name),
+      type: jsonSchemaToTypeStructural(stripDescription(propertySchema)),
+      ...(description === undefined ? {} : { description }),
+    }
+  })
 
   if (
     (additional === undefined || additional === false) &&
@@ -183,8 +188,42 @@ const isRepositoryObjectShape = (
   return true
 }
 
+const readDescription = (schema: JsonSchema): string | undefined => {
+  if (!isPlainObject(schema) || typeof schema.description !== 'string') {
+    return undefined
+  }
+  const trimmed = schema.description.trim()
+  return trimmed === '' ? undefined : trimmed
+}
+
+const stripDescription = (schema: JsonSchema): JsonSchema => {
+  if (!isPlainObject(schema) || schema.description === undefined) {
+    return schema
+  }
+  const { description: _description, ...rest } = schema
+  if (Object.keys(rest).length === 0) {
+    return true
+  }
+  return rest
+}
+
+const withDocumentation = (description: string | undefined, type: TypeNode): TypeNode => {
+  if (description === undefined) {
+    return type
+  }
+  if (type.kind === 'documented') {
+    return type
+  }
+  return { kind: 'documented', description, type }
+}
+
 /** Convert a JSON Schema document into a type AST. */
 export const jsonSchemaToType = (schema: JsonSchema): TypeNode => {
+  const description = readDescription(schema)
+  return withDocumentation(description, jsonSchemaToTypeStructural(stripDescription(schema)))
+}
+
+const jsonSchemaToTypeStructural = (schema: JsonSchema): TypeNode => {
   if (schema === true) {
     return { kind: 'unknown' }
   }

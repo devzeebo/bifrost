@@ -338,6 +338,209 @@ public class WorkflowGraphValidationTests
         ex.Message.ShouldContain("maxRetries");
     }
 
+    const string DocumentedGoal = "/** Work item goal payload */object";
+    const string DocumentedPlan = "/** Implementation plan markdown */string";
+    const string DocumentedPrompt = "/** Approved plan to implement */string";
+    const string DocumentedResult = "/** Summary of changes made */string";
+
+    [Fact]
+    public void rejects_invalid_harness_tool_profile()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var node = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "plan",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "goal",
+                    Schema = DocumentedGoal,
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "plan",
+                    Schema = DocumentedPlan,
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Harness,
+                Spec = new JsonObject { ["toolProfile"] = "browse" },
+            },
+        };
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate("demo", [input, node])
+        );
+        ex.Message.ShouldContain("toolProfile must be \"plan\" or \"implement\"");
+    }
+
+    [Fact]
+    public void rejects_harness_ports_without_jsdoc()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var node = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "plan",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "goal",
+                    Schema = "string",
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "plan",
+                    Schema = DocumentedPlan,
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Harness,
+                Spec = new JsonObject { ["toolProfile"] = "plan" },
+            },
+        };
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate("demo", [input, node])
+        );
+        ex.Message.ShouldContain("requires JSDoc");
+    }
+
+    [Fact]
+    public void rejects_harness_output_unknown()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var node = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "plan",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "goal",
+                    Schema = DocumentedGoal,
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "plan",
+                    Schema = "/** anything */unknown",
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Harness,
+                Spec = new JsonObject { ["toolProfile"] = "plan" },
+            },
+        };
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate("demo", [input, node])
+        );
+        ex.Message.ShouldContain("strict concrete type");
+    }
+
+    [Fact]
+    public void allows_plan_and_implement_tool_profiles()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var planIn = Guid.NewGuid();
+        var planOut = Guid.NewGuid();
+        var plan = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "plan",
+            Position = new NodePosition { X = 200, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = planIn,
+                    Name = "goal",
+                    Schema = DocumentedGoal,
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = planOut,
+                    Name = "plan",
+                    Schema = DocumentedPlan,
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Harness,
+                Spec = new JsonObject { ["toolProfile"] = "plan" },
+            },
+        };
+        var implementIn = Guid.NewGuid();
+        var implement = new WorkflowNode
+        {
+            Id = Guid.NewGuid(),
+            Name = "implement",
+            Position = new NodePosition { X = 400, Y = 40 },
+            Inputs =
+            [
+                new WorkflowPort
+                {
+                    Id = implementIn,
+                    Name = "prompt",
+                    Schema = DocumentedPrompt,
+                },
+            ],
+            Outputs =
+            [
+                new WorkflowPort
+                {
+                    Id = Guid.NewGuid(),
+                    Name = "result",
+                    Schema = DocumentedResult,
+                },
+            ],
+            Definition = new NodeDefinition
+            {
+                Style = DefinitionStyle.Harness,
+                Spec = new JsonObject { ["toolProfile"] = "implement" },
+            },
+        };
+
+        var result = WorkflowGraphValidation.Validate(
+            "demo",
+            [input, plan, implement],
+            [
+                Conn(input.Outputs[0].Id, planIn),
+                Conn(planOut, implementIn),
+            ]
+        );
+        result.Nodes.ShouldContain(n => n.Id == plan.Id);
+        result.Nodes.ShouldContain(n => n.Id == implement.Id);
+    }
+
     static WorkflowNode ScriptNode(string name, Guid inputId, Guid outputId) =>
         new()
         {

@@ -266,6 +266,19 @@ public static class WorkflowGraphNavigation
             inputsByName[portName] = entry["value"]?.DeepClone();
         }
 
+        var inputPorts = new JsonArray();
+        foreach (var port in node.Inputs)
+        {
+            inputPorts.Add(
+                new JsonObject
+                {
+                    ["id"] = port.Id.ToString("D"),
+                    ["name"] = port.Name,
+                    ["schema"] = port.Schema,
+                }
+            );
+        }
+
         var outputPorts = new JsonArray();
         foreach (var port in node.Outputs)
         {
@@ -287,6 +300,7 @@ public static class WorkflowGraphNavigation
                 ["name"] = node.Name,
                 ["style"] = definition.Style,
                 ["spec"] = definition.Spec?.DeepClone(),
+                ["inputs"] = inputPorts,
                 ["outputs"] = outputPorts,
             },
             ["inputs"] = inputsByName,

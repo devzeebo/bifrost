@@ -1,0 +1,14 @@
+{
+  "typescript": "{/** Approved implementation plan */prompt:string}",
+  "jsonSchema": {
+    "type": "object",
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "description": "Approved implementation plan"
+      }
+    },
+    "required": ["prompt"],
+    "additionalProperties": false
+  }
+}

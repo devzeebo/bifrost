@@ -5,7 +5,8 @@ export type FormatStyle = 'minify' | 'pretty'
 const formatPropertyName = (name: string): string =>
   /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name)
 
-const needsParensForArray = (type: TypeNode): boolean => type.kind === 'union'
+const needsParensForArray = (type: TypeNode): boolean =>
+  type.kind === 'union' || type.kind === 'documented'
 
 const isMultiline = (formatted: string): boolean => formatted.includes('\n')
 
@@ -20,12 +21,31 @@ const indentBlock = (formatted: string, indent: number): string => {
 const formatLiteral = (value: string | number | boolean): string =>
   typeof value === 'string' ? JSON.stringify(value) : String(value)
 
-const formatPropertyMinify = (property: PropertyNode): string =>
-  `${formatPropertyName(property.name)}${property.optional ? '?' : ''}:${formatType(property.type, 'minify')}`
+const formatJsDocMinify = (description: string): string => `/** ${description} */`
+
+const formatJsDocPretty = (description: string, indent: number): string => {
+  const pad = ' '.repeat(indent)
+  if (!description.includes('\n')) {
+    return `${pad}/** ${description} */`
+  }
+  const lines = description.split('\n')
+  const body = lines.map((line) => `${pad} * ${line}`).join('\n')
+  return `${pad}/**\n${body}\n${pad} */`
+}
+
+const formatPropertyMinify = (property: PropertyNode): string => {
+  const docs =
+    property.description === undefined ? '' : formatJsDocMinify(property.description)
+  return `${docs}${formatPropertyName(property.name)}${property.optional ? '?' : ''}:${formatType(property.type, 'minify')}`
+}
 
 const formatPropertyPretty = (property: PropertyNode, indent: number): string => {
   const typeText = formatType(property.type, 'pretty', indent)
-  return `${formatPropertyName(property.name)}${property.optional ? '?' : ''}: ${typeText}`
+  const nameLine = `${formatPropertyName(property.name)}${property.optional ? '?' : ''}: ${typeText}`
+  if (property.description === undefined) {
+    return nameLine
+  }
+  return `${formatJsDocPretty(property.description, 0)}\n${nameLine}`
 }
 
 const formatObjectMinify = (type: Extract<TypeNode, { kind: 'object' }>): string => {
@@ -52,7 +72,14 @@ const formatObjectPretty = (
   }
   const pad = ' '.repeat(indent + 2)
   const closing = ' '.repeat(indent)
-  const body = parts.map((part) => `${pad}${part};`).join('\n')
+  const body = parts
+    .map((part) =>
+      part
+        .split('\n')
+        .map((line) => `${pad}${line}`)
+        .join('\n') + ';',
+    )
+    .join('\n')
   return `{\n${body}\n${closing}}`
 }
 
@@ -105,6 +132,22 @@ const formatRecord = (value: TypeNode, style: FormatStyle, indent: number): stri
   return `Record<string, ${inner}>`
 }
 
+const formatDocumented = (
+  description: string,
+  type: TypeNode,
+  style: FormatStyle,
+  indent: number,
+): string => {
+  const inner = formatType(type, style, indent)
+  if (style === 'minify') {
+    return `${formatJsDocMinify(description)}${inner}`
+  }
+  if (!description.includes('\n') && !isMultiline(inner)) {
+    return `${formatJsDocMinify(description)} ${inner}`
+  }
+  return `${formatJsDocPretty(description, indent)}\n${indentBlock(inner, indent)}`
+}
+
 /** Format a type AST as a TypeScript type expression. */
 export const formatType = (
   type: TypeNode,
@@ -136,6 +179,8 @@ export const formatType = (
       return 'Repository'
     case 'object':
       return style === 'minify' ? formatObjectMinify(type) : formatObjectPretty(type, indent)
+    case 'documented':
+      return formatDocumented(type.description, type.type, style, indent)
     default: {
       const _exhaustive: never = type
       return _exhaustive

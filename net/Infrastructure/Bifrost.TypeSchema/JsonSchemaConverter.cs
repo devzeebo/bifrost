@@ -30,9 +30,37 @@ static class JsonSchemaConverter
                 ["additionalProperties"] = ToJsonSchema(r.Value),
             },
             RepositoryType => RepositoryToJsonSchema(),
+            DocumentedType d => WithDescription(ToJsonSchema(d.Type), d.Description),
             ObjectType o => ObjectToJsonSchema(o),
             _ => throw new TypeSchemaException($"Unsupported type node '{type.GetType().Name}'."),
         };
+
+    static JsonNode WithDescription(JsonNode schema, string? description)
+    {
+        if (description is null)
+        {
+            return schema;
+        }
+
+        if (schema is JsonValue value && value.TryGetValue<bool>(out var flag))
+        {
+            if (!flag)
+            {
+                return schema;
+            }
+
+            return new JsonObject { ["description"] = description };
+        }
+
+        if (schema is JsonObject obj)
+        {
+            var clone = obj.DeepClone()!.AsObject();
+            clone["description"] = description;
+            return clone;
+        }
+
+        return schema;
+    }
 
     static JsonNode RepositoryToJsonSchema() =>
         new JsonObject
@@ -90,7 +118,10 @@ static class JsonSchemaConverter
         var required = new JsonArray();
         foreach (var property in type.Properties)
         {
-            properties[property.Name] = ToJsonSchema(property.Type);
+            properties[property.Name] = WithDescription(
+                ToJsonSchema(property.Type),
+                property.Description
+            );
             if (!property.Optional)
             {
                 required.Add(property.Name);
@@ -145,6 +176,55 @@ static class JsonSchemaConverter
         };
 
     public static TypeNode FromJsonSchema(JsonNode schema)
+    {
+        var description = ReadDescription(schema);
+        return WithDocumentation(description, FromJsonSchemaStructural(StripDescription(schema)));
+    }
+
+    static TypeNode WithDocumentation(string? description, TypeNode type)
+    {
+        if (description is null || type is DocumentedType)
+        {
+            return type;
+        }
+
+        return new DocumentedType(description, type);
+    }
+
+    static string? ReadDescription(JsonNode schema)
+    {
+        if (
+            schema is JsonObject obj
+            && obj.TryGetPropertyValue("description", out var descriptionNode)
+            && descriptionNode is JsonValue value
+            && value.TryGetValue<string>(out var description)
+        )
+        {
+            var trimmed = description.Trim();
+            return trimmed.Length == 0 ? null : trimmed;
+        }
+
+        return null;
+    }
+
+    static JsonNode StripDescription(JsonNode schema)
+    {
+        if (schema is not JsonObject obj || !obj.ContainsKey("description"))
+        {
+            return schema;
+        }
+
+        var clone = obj.DeepClone()!.AsObject();
+        clone.Remove("description");
+        if (clone.Count == 0)
+        {
+            return JsonValue.Create(true)!;
+        }
+
+        return clone;
+    }
+
+    static TypeNode FromJsonSchemaStructural(JsonNode schema)
     {
         if (schema is JsonValue value)
         {
@@ -335,11 +415,17 @@ static class JsonSchemaConverter
         }
 
         var properties = propertyNames
-            .Select(name => new ObjectProperty(
-                name,
-                Optional: !required.Contains(name),
-                Type: FromJsonSchema(propertiesObj[name]!)
-            ))
+            .Select(name =>
+            {
+                var propertySchema = propertiesObj[name]!;
+                var description = ReadDescription(propertySchema);
+                return new ObjectProperty(
+                    name,
+                    Optional: !required.Contains(name),
+                    Type: FromJsonSchemaStructural(StripDescription(propertySchema)),
+                    Description: description
+                );
+            })
             .ToList();
 
         var additionalIsFalse =

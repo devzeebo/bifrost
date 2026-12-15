@@ -3,7 +3,10 @@ import { describe, expect, vi } from "vitest";
 import test, { withAspect } from "vitest-gwt";
 import { emptyDrawing, moveNode } from "../../workflows/drawing";
 import type { WorkflowDrawing } from "../../workflows/types";
-import { WorkflowCanvas } from "./WorkflowCanvas";
+import {
+  WorkflowCanvas,
+  type WorkflowCanvasNodeFace,
+} from "./WorkflowCanvas";
 
 describe("WorkflowCanvas view mode", () => {
   withAspect(reset, reset);
@@ -19,6 +22,19 @@ describe("WorkflowCanvas view mode", () => {
     then: {
       the_node_was_selected,
       move_was_not_called,
+    },
+  });
+
+  test("applies execution face chrome on nodes", {
+    given: {
+      a_drawing_with_a_movable_node,
+      a_running_face_for_the_node,
+    },
+    when: {
+      the_canvas_renders_in_view_mode_with_faces,
+    },
+    then: {
+      the_node_exposes_the_running_face,
     },
   });
 });
@@ -89,6 +105,7 @@ type Context = {
   selectCalls: string[];
   moveCalls: number;
   lastMove: { x: number; y: number } | null;
+  nodeFaces: Map<string, WorkflowCanvasNodeFace> | undefined;
 };
 
 function reset(this: Context) {
@@ -98,6 +115,7 @@ function reset(this: Context) {
   this.selectedNodeId = null;
   this.selectCalls = [];
   this.moveCalls = 0;
+  this.nodeFaces = undefined;
   this.onSelectNode = (nodeId: string | null) => {
     this.selectCalls.push(nodeId ?? "null");
     this.selectedNodeId = nodeId;
@@ -116,6 +134,11 @@ function a_drawing_with_a_movable_node(this: Context) {
   this.drawing = moveNode(this.drawing, inputId, 80, 60);
 }
 
+function a_running_face_for_the_node(this: Context) {
+  const nodeId = this.drawing.nodes[0]!.id;
+  this.nodeFaces = new Map([[nodeId, "running"]]);
+}
+
 function the_canvas_renders_in_view_mode(this: Context) {
   render(
     <div style={{ width: 800, height: 600 }}>
@@ -124,6 +147,7 @@ function the_canvas_renders_in_view_mode(this: Context) {
         selectedNodeId={this.selectedNodeId}
         highlight={null}
         interactionMode="view"
+        {...(this.nodeFaces ? { nodeFaces: this.nodeFaces } : {})}
         onSelectNode={this.onSelectNode}
         onMoveNode={this.onMoveNode}
         onConnect={() => {}}
@@ -131,6 +155,18 @@ function the_canvas_renders_in_view_mode(this: Context) {
       />
     </div>,
   );
+}
+
+function the_canvas_renders_in_view_mode_with_faces(this: Context) {
+  the_canvas_renders_in_view_mode.call(this);
+}
+
+function the_node_exposes_the_running_face(this: Context) {
+  const nodeId = this.drawing.nodes[0]!.id;
+  const node = document.querySelector(`[data-workflow-node="${nodeId}"]`);
+  expect(node).not.toBeNull();
+  expect(node!.getAttribute("data-execution-face")).toBe("running");
+  expect(node!.className).toContain("animate-bifrost-pulse");
 }
 
 function the_canvas_renders_in_edit_mode(this: Context) {

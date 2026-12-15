@@ -129,6 +129,11 @@ public static class WorkflowGraphValidation
                 );
             }
 
+            if (style.Value == DefinitionStyle.Harness)
+            {
+                ValidateHarnessPorts(node, normalizedInputs, normalizedOutputs);
+            }
+
             normalizedNodes.Add(
                 node with
                 {
@@ -399,6 +404,40 @@ public static class WorkflowGraphValidation
         return new JsonObject { [InlineNodeDefaults.MaxRetriesKey] = maxRetries };
     }
 
+    static void ValidateHarnessPorts(
+        WorkflowNode node,
+        IReadOnlyList<WorkflowPort> inputs,
+        IReadOnlyList<WorkflowPort> outputs
+    )
+    {
+        foreach (var port in inputs)
+        {
+            if (!TypeDocumentation.IsFullyDocumented(port.Schema))
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' harness input port '{port.Name}' requires JSDoc on the type (or on every object property)."
+                );
+            }
+        }
+
+        foreach (var port in outputs)
+        {
+            if (!TypeDocumentation.IsFullyDocumented(port.Schema))
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' harness output port '{port.Name}' requires JSDoc on the type (or on every object property)."
+                );
+            }
+
+            if (!TypeSchemaStrictness.IsStrictCompatible(port.Schema))
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' harness output port '{port.Name}' must be a strict concrete type (no unknown, object, or open Record)."
+                );
+            }
+        }
+    }
+
     static JsonNode? NormalizeHarnessSkills(WorkflowNode node, JsonNode? spec)
     {
         if (spec is null)
@@ -409,6 +448,29 @@ public static class WorkflowGraphValidation
         if (spec is not JsonObject specObject)
         {
             return spec;
+        }
+
+        if (
+            specObject.TryGetPropertyValue("toolProfile", out var toolProfileNode)
+            && toolProfileNode is not null
+            && toolProfileNode.GetValueKind() != JsonValueKind.Null
+        )
+        {
+            if (
+                toolProfileNode.GetValueKind() != JsonValueKind.String
+                || toolProfileNode.GetValue<string>() is not { } profile
+                || (
+                    profile != "plan"
+                    && profile != "implement"
+                )
+            )
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' toolProfile must be \"plan\" or \"implement\" when present."
+                );
+            }
+
+            specObject["toolProfile"] = profile;
         }
 
         if (

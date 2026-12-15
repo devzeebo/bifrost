@@ -1,9 +1,10 @@
 # Mounted into the worker-node container at /etc/bifrost/config.yaml.
-# HostDirectory must match the compose bind-mount of the host ~/.ssh (same absolute path).
+# Under Sysbox DinD, HostDirectory must match the compose bind-mount of host ~/.ssh
+# at the same absolute path so nested docker -v resolves inside the worker.
 Bifrost:
   Harness:
     # Wall-clock ceiling per node (script docker run / harness). Kills the workload on expiry.
-    ExecutionTimeout: "00:02:00"
+    ExecutionTimeout: "00:10:00"
   Docker:
     Ssh:
       HostDirectory: /home/devzeebo/.ssh

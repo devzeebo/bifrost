@@ -249,13 +249,13 @@ async function findOutputs(workspacesRoot, sinceMs) {
 async function printDiagnostics(orchestratorUrl, workItemId, status) {
   console.error(`\n--- diagnostics (status=${status}) ---`);
   console.error("Hints:");
-  console.error("  - worker-node container is up");
+  console.error("  - worker-node container is up (runtime sysbox-runc)");
   console.error("  - worker-bus has /run/bifrost/bus.sock");
   console.error(
     "  - bifrost-server/.env sets absolute BIFROST_WORKSPACES_HOST_PATH",
   );
   console.error(
-    "  - bifrost/node image exists (docker images | grep bifrost/node)",
+    "  - bifrost/node is loaded in worker DinD (docker compose exec worker-node docker images)",
   );
 
   console.error("\nworker nodes:");

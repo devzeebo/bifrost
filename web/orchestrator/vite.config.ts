@@ -146,8 +146,8 @@ export default defineConfig({
           })
         },
       }),
-      // Everything else that looks like an API goes to orchestrator.
-      '^/': proxyTo(8081, { bypass: bypassSpa }),
+      // Everything else that looks like an API goes to orchestrator (incl. WS log streams).
+      '^/': proxyTo(8081, { bypass: bypassSpa, ws: true }),
     },
   },
 

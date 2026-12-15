@@ -40,6 +40,18 @@ if ! docker info >/dev/null 2>&1; then
   exit 1
 fi
 
+if ! docker info 2>/dev/null | grep -q 'sysbox-runc'; then
+  echo "Docker is missing the sysbox-runc runtime (required for worker-node DinD)." >&2
+  echo "On Arch: yay -S sysbox-ce-bin && sudo systemctl enable --now sysbox" >&2
+  echo "Then add sysbox-runc to /etc/docker/daemon.json and restart Docker." >&2
+  exit 1
+fi
+
+if ! systemctl is-active --quiet sysbox 2>/dev/null; then
+  echo "Sysbox service is not active (systemctl start sysbox)." >&2
+  exit 1
+fi
+
 if ! command -v setsid >/dev/null 2>&1; then
   echo "Missing required command: setsid" >&2
   exit 1
@@ -98,6 +110,12 @@ if ! "${COMPOSE[@]}" up --build -d --wait; then
   exit 1
 fi
 STARTED_STACK=1
+
+echo "Loading bifrost/node into worker-node inner Docker…"
+if ! docker save bifrost/node | "${COMPOSE[@]}" exec -T worker-node docker load; then
+  echo "Failed to load bifrost/node into worker-node's dockerd." >&2
+  exit 1
+fi
 
 ensure_pnpm() {
   local app="$1"

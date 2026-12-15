@@ -195,7 +195,7 @@ async function the_child_run_is_visible() {
 }
 
 async function the_latest_run_details_are_automatically_expanded() {
-  expect(await screen.findByText('child run output')).toBeTruthy()
+  expect((await screen.findAllByText('child run output')).length).toBeGreaterThan(0)
   expect(screen.getByText('Inputs')).toBeTruthy()
   expect(screen.getByText('Logs')).toBeTruthy()
   expect(screen.getByText('Outputs')).toBeTruthy()

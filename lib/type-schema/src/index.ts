@@ -1,5 +1,10 @@
 export type { PrimitiveName, PropertyNode, TypeNode } from './ast.ts'
 export { coerceToTypeScript } from './coerce.ts'
+export {
+  isFullyDocumented,
+  isFullyDocumentedTypeScript,
+  typeDescription,
+} from './documentation.ts'
 export { formatType, type FormatStyle } from './format.ts'
 export { fromJsonSchema, jsonSchemaToType, TypeSchemaConvertError } from './fromJsonSchema.ts'
 export {

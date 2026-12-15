@@ -41,6 +41,10 @@ Domain work is organized by **aggregate root**. How to structure and extend an a
 
 - .NET 10 SDK
 - Docker (for integration tests)
+- **Sysbox** (`sysbox-runc`) on the host — `worker-node` runs under Sysbox with an inner Docker daemon (no host `docker.sock`)
+  - Arch: `yay -S sysbox-ce-bin && sudo systemctl enable --now sysbox`
+  - Register the runtime in `/etc/docker/daemon.json` (`sysbox-runc` → `/usr/bin/sysbox-runc`, often with `"runtimeArgs": ["--no-kernel-check"]` on Arch), then `sudo systemctl restart docker`
+  - `./dev` fails fast if `sysbox-runc` is missing or the `sysbox` service is inactive
 
 ## Build and test
 
@@ -54,8 +58,14 @@ Integration tests start a Postgres container; Docker must be available. API test
 ## Full Docker topology
 
 ```bash
-docker compose -f bifrost-server/docker-compose.yml up --build
+# Prefer ./dev — builds bifrost/node, starts compose, loads the image into worker DinD.
+./dev
+# Or manually:
+docker compose -f bifrost-server/docker-compose.yml up --build -d --wait
+docker save bifrost/node | docker compose -f bifrost-server/docker-compose.yml exec -T worker-node docker load
 ```
+
+`worker-node` uses `runtime: sysbox-runc`. Script workloads are true nested containers: `-v` sources are worker-local paths under `/workspaces` (same path the harness process sees). `BIFROST_WORKSPACES_HOST_PATH` is only the host→worker outer bind; it is not remapped into nested `docker run`.
 
 ### Script-node smoke
 
@@ -81,11 +91,12 @@ To submit a work item attached to a workflow, POST `/create-attached-work-item` 
 Against a running stack, submit a one-off script work item (interim `data.node` contract — not a full workflow run):
 
 ```bash
-# ./dev builds bifrost/node (standalone) then brings the compose stack up.
-# Or manually:
+# ./dev builds bifrost/node, brings the stack up, and loads the image into worker DinD.
+# Or manually (must load bifrost/node into the worker's dockerd):
 docker build -f docker/cleanroom-base.Dockerfile -t clanker-cleanroom/base .
 docker build -f docker/node.Dockerfile -t bifrost/node .
-docker compose -f bifrost-server/docker-compose.yml up --build -d
+docker compose -f bifrost-server/docker-compose.yml up --build -d --wait
+docker save bifrost/node | docker compose -f bifrost-server/docker-compose.yml exec -T worker-node docker load
 ./scripts/run-script-node.mjs
 # or pull the body from a saved workflow:
 ./scripts/run-script-node.mjs --workflow-id 293c56ab-f5cc-410d-a289-e455af0de080
@@ -96,14 +107,15 @@ docker compose -f bifrost-server/docker-compose.yml up --build -d
 The Node smoke script loads `bifrost-server/.env` via `dotenv` (from `web/orchestrator`’s devDependencies) and uses `WORK_ITEMS_URL`, `ORCHESTRATOR_URL`, `WORKFLOWS_URL`, `TIMEOUT_SECS`, and `BIFROST_WORKSPACES_HOST_PATH` from that file (shell env still wins). If the workspaces path is missing, it writes an absolute default (`<repo>/.bifrost-workspaces`) into `.env`. Recreate `worker-node` after the first write if compose was already up without that env:
 
 ```bash
-docker compose -f bifrost-server/docker-compose.yml up -d worker-node
+docker compose -f bifrost-server/docker-compose.yml up -d --wait worker-node
+docker save bifrost/node | docker compose -f bifrost-server/docker-compose.yml exec -T worker-node docker load
 ```
 
 It creates a pending work item, tracks it, polls until succeed/fail, and prints `outputs.json` from the workspace root.
 
 ### Harness-node smoke
 
-The worker image bakes Node plus `/opt/bifrost/run-harness.mjs` and the agent harness packages. Compose defaults `BIFROST_HARNESS_MODE=passthrough` so a harness node can exit 0 and write `outputs.json` from inputs without an API key. Set `BIFROST_HARNESS_MODE=agent` and `BIFROST_AI_API_KEY` for a real model run.
+Harness nodes run inside **`bifrost/node`** (same Sysbox DinD path as scripts): worker `docker run --entrypoint node … bifrost/node /opt/bifrost/run-harness.mjs`. The agent packages and codegraph CLI are baked into that image. Compose defaults `BIFROST_HARNESS_MODE=passthrough` so a harness node can exit 0 and write `outputs.json` from inputs without an API key. Set `BIFROST_HARNESS_MODE=agent` and `BIFROST_AI_API_KEY` for a real model run.
 
 ```bash
 ./scripts/run-harness-node.mjs

@@ -10,11 +10,13 @@ import type {
 } from "openai/resources/responses/responses.js";
 
 import type { ModelClient } from "./modelClient.ts";
+import { asResponseJsonSchema, type HarnessOutputJsonSchema } from "./structuredOutputs.ts";
 import { createTranscript, type Transcript, type TranscriptLine } from "./transcript.ts";
 import type { LineUsage } from "./usage.ts";
 
 const defaultMaxTurns = 8;
 const transcriptFolderEnv = "AGENT_TRANSCRIPT_FOLDER";
+const harnessOutputsFormatName = "harness_outputs";
 
 export type RunResult =
   | { readonly status: "completed"; readonly text: string; readonly transcript: Transcript }
@@ -30,6 +32,8 @@ export type HarnessOptions = {
   readonly maxTurns?: number;
   readonly transcriptFolder?: string;
   readonly sessionId?: string;
+  /** Composed output-port object schema for Responses text.format json_schema. */
+  readonly outputJsonSchema?: HarnessOutputJsonSchema;
 };
 
 const resolveTranscriptFolder = (folder: string | undefined): string => {
@@ -128,6 +132,7 @@ export const createHarness = ({
   maxTurns = defaultMaxTurns,
   transcriptFolder,
   sessionId,
+  outputJsonSchema,
 }: HarnessOptions) => {
   const toolsByName = new Map<string, Tool<never>>();
   for (const tool of tools) {
@@ -138,6 +143,17 @@ export const createHarness = ({
   }
 
   const functionTools = [...toolsByName.values()].map(toFunctionTool);
+  const text =
+    outputJsonSchema === undefined
+      ? undefined
+      : {
+          format: {
+            type: "json_schema" as const,
+            name: harnessOutputsFormatName,
+            strict: true,
+            schema: asResponseJsonSchema(outputJsonSchema),
+          },
+        };
 
   const run = async (prompt: string, transcript?: Transcript): Promise<RunResult> => {
     const resolvedSessionId = sessionId ?? randomUUID();
@@ -161,6 +177,7 @@ export const createHarness = ({
           store: false,
           sessionId: resolvedSessionId,
           ...(instructions === undefined ? {} : { instructions }),
+          ...(text === undefined ? {} : { text }),
         });
       } catch (error) {
         return { status: "failed", error: toError(error), transcript: record };

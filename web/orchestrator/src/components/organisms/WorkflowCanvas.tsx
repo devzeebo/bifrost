@@ -44,6 +44,13 @@ const INITIAL_VIEWPORT: Viewport = { x: 0, y: 0, scale: 1 };
 
 export type WorkflowCanvasInteractionMode = "edit" | "view";
 
+export type WorkflowCanvasNodeFace =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "waiting"
+  | "idle";
+
 type WorkflowCanvasProps = {
   readonly drawing: WorkflowDrawing;
   readonly selectedNodeId: string | null;
@@ -51,6 +58,8 @@ type WorkflowCanvasProps = {
   readonly disabled?: boolean;
   /** `view` allows selection but blocks drag, connect, and delete. */
   readonly interactionMode?: WorkflowCanvasInteractionMode;
+  /** Optional execution faces keyed by workflow node id (view mode). */
+  readonly nodeFaces?: ReadonlyMap<string, WorkflowCanvasNodeFace>;
   readonly onSelectNode: (nodeId: string | null) => void;
   readonly onMoveNode: (nodeId: string, x: number, y: number) => void;
   readonly onConnect: (outputPortId: string, inputPortId: string) => void;
@@ -78,6 +87,7 @@ export const WorkflowCanvas = ({
   highlight,
   disabled = false,
   interactionMode = "edit",
+  nodeFaces,
   onSelectNode,
   onMoveNode,
   onConnect,
@@ -494,7 +504,8 @@ export const WorkflowCanvas = ({
           const entry = isWorkItemInputNode(node);
           const gate = isGateNode(node);
           const retry = isRetryNode(node);
-          const chrome = nodeChrome({ entry, gate, retry, hot, selected });
+          const face = nodeFaces?.get(node.id) ?? "idle";
+          const chrome = nodeChrome({ entry, gate, retry, hot, selected, face });
           return (
             <div
               key={node.id}
@@ -504,11 +515,14 @@ export const WorkflowCanvas = ({
               data-work-item-input={entry ? "true" : undefined}
               data-workflow-gate={gate ? "true" : undefined}
               data-workflow-retry={retry ? "true" : undefined}
+              data-execution-face={face !== "idle" ? face : undefined}
               onPointerDown={(event) => onNodePointerDown(event, node)}
               onKeyDown={(event) => onNodeKeyDown(event, node)}
               className={`pointer-events-auto absolute flex flex-col border select-none ${
                 editable ? "cursor-grab" : "cursor-pointer"
-              } ${chrome.shell} ${disabled ? "opacity-60" : ""}`}
+              } ${chrome.shell} ${disabled ? "opacity-60" : ""} ${
+                face === "running" ? "animate-bifrost-pulse" : ""
+              }`}
               style={{
                 left: node.position.x,
                 top: node.position.y,
@@ -522,6 +536,8 @@ export const WorkflowCanvas = ({
                 <span className="flex items-center gap-2">
                   {gate ? <GateMark /> : null}
                   {retry ? <RetryMark /> : null}
+                  {face === "running" ? <RunningMark /> : null}
+                  {face === "succeeded" ? <SucceededMark /> : null}
                   <span className={gate || retry ? "tracking-[0.06em] uppercase" : ""}>
                     {node.name}
                   </span>
@@ -700,18 +716,32 @@ const nodeChrome = ({
   retry,
   hot,
   selected,
+  face,
 }: {
   readonly entry: boolean;
   readonly gate: boolean;
   readonly retry: boolean;
   readonly hot: boolean;
   readonly selected: boolean;
+  readonly face: WorkflowCanvasNodeFace;
 }): { readonly shell: string; readonly header: string; readonly footer: string } => {
+  const faceBorder =
+    face === "running"
+      ? "border-signal"
+      : face === "failed"
+        ? "border-signal"
+        : face === "succeeded"
+          ? "border-signal-dim"
+          : face === "waiting"
+            ? "border-line"
+            : null;
   const focusBorder = hot
     ? "border-signal"
-    : selected
-      ? "border-signal-dim"
-      : null;
+    : faceBorder !== null
+      ? faceBorder
+      : selected
+        ? "border-signal-dim"
+        : null;
 
   if (gate) {
     return {
@@ -738,10 +768,39 @@ const nodeChrome = ({
   }
   return {
     shell: `bg-surface ${focusBorder ?? "border-line"}`,
-    header: "border-line",
+    header:
+      face === "running"
+        ? "border-signal/40 bg-signal/10"
+        : face === "succeeded"
+          ? "border-signal-dim/40"
+          : "border-line",
     footer: "text-muted",
   };
 };
+
+const RunningMark = () => (
+  <span
+    aria-hidden
+    className="size-2 shrink-0 rounded-full bg-signal animate-bifrost-pulse"
+  />
+);
+
+const SucceededMark = () => (
+  <svg
+    aria-hidden
+    viewBox="0 0 16 16"
+    className="h-3.5 w-3.5 shrink-0 text-signal-dim"
+  >
+    <path
+      d="M3.5 8.5 6.5 11.5 12.5 4.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
 
 const GateMark = () => (
   <svg

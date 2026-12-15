@@ -36,6 +36,7 @@ builder.Services.AddSingleton<IHarnessRunGate, HarnessRunGate>();
 builder.Services.AddSingleton<HarnessExecutionSlot>();
 builder.Services.AddSingleton<IHarnessProcessRunner, HarnessProcessRunner>();
 builder.Services.AddSingleton<ISkillDocumentCache, SkillDocumentCache>();
+builder.Services.AddSingleton<IExecutionLogBroker, ExecutionLogBroker>();
 builder.Services.AddSingleton<IHarnessJobScheduler, WolverineHarnessJobScheduler>();
 
 builder.Services.AddRpcHost(options =>
@@ -68,6 +69,18 @@ builder.Services.AddMessageBusHandler<KillHarnessProcessesApi.Command>(
             sp.GetRequiredService<IHarnessAcceptStore>(),
             sp.GetRequiredService<IHarnessRunGate>()
         );
+    }
+);
+builder.Services.AddMessageBusHandler<SubscribeRunExecutionLogApi.Command>(
+    async (sp, command, _) =>
+    {
+        await sp.GetRequiredService<IExecutionLogBroker>().Subscribe(command);
+    }
+);
+builder.Services.AddMessageBusHandler<UnsubscribeRunExecutionLogApi.Command>(
+    async (sp, command, _) =>
+    {
+        await sp.GetRequiredService<IExecutionLogBroker>().Unsubscribe(command);
     }
 );
 builder.Services.AddResourceSetupOnStartup();

@@ -22,6 +22,16 @@ const literalSchema = (value: string | number | boolean | null): JsonSchema => (
   const: value,
 })
 
+const withDescription = (schema: JsonSchema, description: string | undefined): JsonSchema => {
+  if (description === undefined || schema === false) {
+    return schema
+  }
+  if (schema === true) {
+    return { description }
+  }
+  return { ...schema, description }
+}
+
 const unionSchema = (members: readonly TypeNode[]): JsonSchema => {
   const schemas = members.map(typeToJsonSchema)
   const nullOnly = schemas.filter((s) => typeof s === 'object' && s !== null && s.const === null)
@@ -72,11 +82,16 @@ export const typeToJsonSchema = (type: TypeNode): JsonSchema => {
       }
     case 'repository':
       return repositoryJsonSchema()
+    case 'documented':
+      return withDescription(typeToJsonSchema(type.type), type.description)
     case 'object': {
       const properties: Record<string, JsonSchema> = {}
       const required: string[] = []
       for (const property of type.properties) {
-        properties[property.name] = typeToJsonSchema(property.type)
+        properties[property.name] = withDescription(
+          typeToJsonSchema(property.type),
+          property.description,
+        )
         if (!property.optional) {
           required.push(property.name)
         }

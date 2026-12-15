@@ -1,8 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from 'react'
 import {
   executionInputsFromIssued,
   executionOutputsFromProduced,
   snapshotToDrawing,
+  type NodeExecutionFace,
   type NodeExecutionRow,
   type WorkflowSnapshotGraph,
 } from '../../workItems/nodeExecutions'
@@ -12,8 +20,12 @@ import { isWorkItemInputNode } from '../../workflows/drawing'
 import type { SaveRefusalHighlight, WorkflowNode } from '../../workflows/types'
 import { StatusMark } from '../atoms/StatusMark'
 import { NodeId } from '../atoms/NodeId'
-import { WorkflowCanvas } from './WorkflowCanvas'
+import {
+  ExecutionLogPopout,
+  type ExecutionLogPopoutModel,
+} from './ExecutionLogPopout'
 import { RunList } from './RunList'
+import { WorkflowCanvas, type WorkflowCanvasNodeFace } from './WorkflowCanvas'
 
 type WorkflowExecutionViewerProps = {
   readonly rootWorkItemId: string
@@ -57,6 +69,9 @@ export const WorkflowExecutionViewer = ({
   const drawing = useMemo(() => snapshotToDrawing(snapshot), [snapshot])
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
   const [runsState, setRunsState] = useState<RunsState>({ kind: 'idle' })
+  const [popouts, setPopouts] = useState<readonly ExecutionLogPopoutModel[]>([])
+  const autoOpenedRef = useRef(new Set<string>())
+  const stageRef = useRef<HTMLDivElement>(null)
 
   const executionsByNodeId = useMemo(() => {
     const map = new Map<string, NodeExecutionRow>()
@@ -64,6 +79,17 @@ export const WorkflowExecutionViewer = ({
       if (row.nodeId !== null) {
         map.set(row.nodeId, row)
       }
+    }
+    return map
+  }, [nodeExecutions])
+
+  const nodeFaces = useMemo(() => {
+    const map = new Map<string, WorkflowCanvasNodeFace>()
+    for (const row of nodeExecutions) {
+      if (row.nodeId === null) {
+        continue
+      }
+      map.set(row.nodeId, canvasFaceFor(row.face))
     }
     return map
   }, [nodeExecutions])
@@ -88,8 +114,7 @@ export const WorkflowExecutionViewer = ({
     }
   }, [nodeExecutions])
 
-  const selectedIssuedWorkItemId =
-    selection.kind === 'issued' ? selection.workItemId : null
+  const selectedIssuedWorkItemId = selection.kind === 'issued' ? selection.workItemId : null
 
   useEffect(() => {
     if (selectedIssuedWorkItemId === null) {
@@ -117,6 +142,61 @@ export const WorkflowExecutionViewer = ({
     }
   }, [selectedIssuedWorkItemId])
 
+  // Auto-open live log popouts for running harness/script nodes.
+  useEffect(() => {
+    const running = nodeExecutions.filter(
+      (row) =>
+        row.nodeId !== null &&
+        row.workItemId !== null &&
+        (row.face === 'running' || row.face === 'claimed' || row.face === 'executing'),
+    )
+    for (const row of running) {
+      const key = row.workItemId!
+      if (autoOpenedRef.current.has(key)) {
+        continue
+      }
+      autoOpenedRef.current.add(key)
+      void openPopoutForRow(row, drawing.nodes, setPopouts, stageRef.current)
+    }
+
+    setPopouts((current) =>
+      current.map((popout) => {
+        const row = nodeExecutions.find((candidate) => candidate.workItemId === popout.workItemId)
+        if (!row) {
+          return popout
+        }
+        const active =
+          row.face === 'running' || row.face === 'claimed' || row.face === 'executing'
+        return active === popout.active ? popout : { ...popout, active }
+      }),
+    )
+  }, [nodeExecutions, drawing.nodes])
+
+  const onSelectNode = (nodeId: string | null) => {
+    setSelectedNodeId(nodeId)
+    if (nodeId === null) {
+      return
+    }
+    const row = executionsByNodeId.get(nodeId)
+    if (!row?.workItemId) {
+      return
+    }
+    const existing = popouts.find((popout) => popout.workItemId === row.workItemId)
+    if (existing) {
+      return
+    }
+    if (
+      row.face === 'running' ||
+      row.face === 'claimed' ||
+      row.face === 'executing' ||
+      row.face === 'succeeded' ||
+      row.face === 'failed'
+    ) {
+      autoOpenedRef.current.add(row.workItemId)
+      void openPopoutForRow(row, drawing.nodes, setPopouts, stageRef.current)
+    }
+  }
+
   return (
     <section className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -141,17 +221,32 @@ export const WorkflowExecutionViewer = ({
           </p>
         ) : null}
       </div>
-      <div className="h-[28rem] min-h-0">
+      <div ref={stageRef} className="relative h-[28rem] min-h-0">
         <WorkflowCanvas
           drawing={drawing}
           selectedNodeId={selectedNodeId}
           highlight={highlight}
+          nodeFaces={nodeFaces}
           interactionMode="view"
-          onSelectNode={setSelectedNodeId}
+          onSelectNode={onSelectNode}
           onMoveNode={noopMove}
           onConnect={noopConnect}
           onRemoveConnection={noopRemove}
         />
+        {popouts.map((popout) => (
+          <ExecutionLogPopout
+            key={popout.key}
+            model={popout}
+            onClose={(key) => {
+              setPopouts((current) => current.filter((entry) => entry.key !== key))
+            }}
+            onMove={(key, x, y) => {
+              setPopouts((current) =>
+                current.map((entry) => (entry.key === key ? { ...entry, x, y } : entry)),
+              )
+            }}
+          />
+        ))}
       </div>
       <SelectedNodePanel
         selection={selection}
@@ -160,6 +255,88 @@ export const WorkflowExecutionViewer = ({
       />
     </section>
   )
+}
+
+const openPopoutForRow = async (
+  row: NodeExecutionRow,
+  nodes: readonly WorkflowNode[],
+  setPopouts: Dispatch<SetStateAction<readonly ExecutionLogPopoutModel[]>>,
+  stage: HTMLDivElement | null,
+): Promise<void> => {
+  if (row.workItemId === null || row.nodeId === null) {
+    return
+  }
+  let runs: readonly WorkItemRun[] = []
+  try {
+    runs = await fetchRunsForWorkItem(row.workItemId)
+  } catch {
+    return
+  }
+  const openRun =
+    runs.find((run) => run.outcome === null) ??
+    runs.reduce<WorkItemRun | null>(
+      (best, candidate) =>
+        best === null || candidate.position > best.position ? candidate : best,
+      null,
+    )
+  if (openRun === null) {
+    return
+  }
+
+  const node = nodes.find((candidate) => candidate.id === row.nodeId)
+  const style = styleFromNode(node)
+  const active = row.face === 'running' || row.face === 'claimed' || row.face === 'executing'
+  const offset = Math.floor(Math.random() * 40)
+  const origin = stage?.getBoundingClientRect()
+  const x = 24 + offset
+  const y = 24 + offset
+
+  setPopouts((current) => {
+    if (current.some((entry) => entry.workItemId === row.workItemId)) {
+      return current
+    }
+    return [
+      ...current,
+      {
+        key: row.workItemId!,
+        runId: openRun.id,
+        workItemId: row.workItemId!,
+        nodeName: row.nodeName ?? node?.name ?? 'node',
+        style,
+        active,
+        x: origin ? x : 24,
+        y: origin ? y : 24,
+      },
+    ]
+  })
+}
+
+const styleFromNode = (
+  node: WorkflowNode | undefined,
+): ExecutionLogPopoutModel['style'] => {
+  const style = node?.definition?.style
+  if (style === 'harness' || style === 'script') {
+    return style
+  }
+  return 'unknown'
+}
+
+const canvasFaceFor = (face: NodeExecutionFace): WorkflowCanvasNodeFace => {
+  switch (face) {
+    case 'claimed':
+    case 'running':
+    case 'executing':
+      return 'running'
+    case 'succeeded':
+      return 'succeeded'
+    case 'failed':
+    case 'canceled':
+      return 'failed'
+    case 'pending':
+    case 'waiting':
+    case 'needs-attention':
+      return 'waiting'
+  }
 }
 
 const SelectedNodePanel = ({

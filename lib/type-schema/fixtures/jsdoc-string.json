@@ -1,0 +1,7 @@
+{
+  "typescript": "/** Short summary of changes */string",
+  "jsonSchema": {
+    "type": "string",
+    "description": "Short summary of changes"
+  }
+}

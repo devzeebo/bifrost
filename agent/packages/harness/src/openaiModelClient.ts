@@ -26,6 +26,7 @@ export const createOpenAIModelClient = (options: OpenAIModelClientOptions = {}):
           stream: false,
           ...(request.instructions === undefined ? {} : { instructions: request.instructions }),
           ...(request.tools.length === 0 ? {} : { tools: [...request.tools] }),
+          ...(request.text === undefined ? {} : { text: request.text }),
         },
         headers: {},
       };

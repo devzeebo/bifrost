@@ -34,3 +34,17 @@ button {
   cursor: pointer;
   user-select: none;
 }
+
+@keyframes bifrost-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.animate-bifrost-pulse {
+  animation: bifrost-pulse 1.4s ease-in-out infinite;
+}

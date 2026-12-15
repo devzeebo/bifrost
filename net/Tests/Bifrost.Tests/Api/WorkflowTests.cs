@@ -239,6 +239,11 @@ public partial class WorkflowTests
     };
 
     static readonly object AnySchema = "unknown";
+    static readonly object DocumentedStringSchema = "/** harness port value */string";
+    static readonly object DocumentedInputSchema =
+        "{/** incoming work item payload */payload:string}";
+    static readonly object DocumentedObjectOutSchema =
+        "{/** field a */a:string}";
 
     public WorkflowTests(WorkflowApiFactory factory)
     {
@@ -274,7 +279,7 @@ public partial class WorkflowTests
                                 {
                                     id = inputId,
                                     name = "in",
-                                    schema = AnySchema,
+                                    schema = DocumentedInputSchema,
                                 },
                             },
                             outputs = new[]
@@ -283,7 +288,7 @@ public partial class WorkflowTests
                                 {
                                     id = outputId,
                                     name = "out",
-                                    schema = new { type = "object" },
+                                    schema = DocumentedObjectOutSchema,
                                 },
                             },
                             definition = new { style = "harness", spec = new { identity = "agent" } },
@@ -310,9 +315,9 @@ public partial class WorkflowTests
         definition.Spec.ShouldNotBeNull();
         definition.Spec!["identity"]!.GetValue<string>().ShouldBe("agent");
         start.Inputs.Single().Id.ShouldBe(inputId);
-        start.Inputs.Single().Schema.ShouldBe("unknown");
+        start.Inputs.Single().Schema.ShouldBe("{/** incoming work item payload */payload:string}");
         start.Outputs.Single().Id.ShouldBe(outputId);
-        start.Outputs.Single().Schema.ShouldBe("object");
+        start.Outputs.Single().Schema.ShouldBe("{/** field a */a:string}");
 
         var list = await Query<ListWorkflowsApi.Response>(client, "/list-workflows");
         list.ShouldNotBeNull();
@@ -348,12 +353,7 @@ public partial class WorkflowTests
                                 Port(
                                     outputId,
                                     "out",
-                                    new
-                                    {
-                                        type = "object",
-                                        properties = new { a = new { type = "string" } },
-                                        required = new[] { "a" },
-                                    }
+                                    DocumentedObjectOutSchema
                                 ),
                             ]
                         ),
@@ -1072,8 +1072,8 @@ public partial class WorkflowTests
                     nodes = WithEntry(Node(
                             secondNodeId,
                             "harness",
-                            inputs: [Port(Guid.NewGuid(), "work", AnySchema)],
-                            outputs: [Port(Guid.NewGuid(), "done", AnySchema)],
+                            inputs: [Port(Guid.NewGuid(), "work", DocumentedStringSchema)],
+                            outputs: [Port(Guid.NewGuid(), "done", DocumentedStringSchema)],
                             spec: new { identity = "worker" }
                         )),
                 }

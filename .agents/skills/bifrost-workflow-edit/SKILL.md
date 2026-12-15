@@ -222,10 +222,23 @@ export async function handler(runSpec) {
 `{ "style": "harness", "spec": { ... } }` — the spec rides through to the
 harness verbatim. The run spec the harness receives is
 `run-spec.json` with `data.inputs` (what upstream Connections delivered) and
-`data.node` (style + spec). The task text convention: the harness reads
-`inputs.prompt` first, then `inputs.goal` — so feed your agent node an input
-Port delivering one of those. The harness writes `outputs.json` under the
+`data.node` (style + spec + input/output port schemas). The first user message
+is assembled from intentional input ports (names, JSDoc descriptions, values) —
+not from prior-node transcripts. The harness writes `outputs.json` under the
 same port-mapping contract as scripts and must exit 0.
+Optional `spec.toolProfile`: `"plan"` (codegraph browse) or `"implement"`
+(codegraph + write_file). Omitted or unknown → no tools. Invalid values are
+rejected at save.
+
+**Port schemas (required at save):** every harness input and output port type
+must carry JSDoc (`/** … */`) that explains the value. Object types need JSDoc
+on **each property** (e.g. `{/** plan text */prompt:string}`). Leaf types need
+a leading JSDoc (e.g. `/** Summary of changes */string`). Output ports must
+also be **strict** concrete types (no `unknown`, bare `object`, or open
+`Record<…>`). At runtime the harness composes all output ports into one strict
+object and passes it as Responses API `text.format` `json_schema` on every
+turn; a completing (no-tool) turn must emit JSON matching that object, which
+is written straight to `outputs.json`.
 ### gate
 `{ "style": "gate", "spec": { "body": "export async function handler({ inputs }) { return { ready: true, outputs: { approved: inputs.plan } } }" } }`
 Inline; see “Inline nodes” above. Persist body like scripts (`body.mjs` on disk).

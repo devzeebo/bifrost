@@ -4,6 +4,7 @@ import { fetchRun } from '../../workItems/runs'
 import type { RunExecutionLogs, WorkItemRun, WorkItemRunDetail } from '../../workItems/types'
 import { NodeId } from '../atoms/NodeId'
 import { Fact } from '../molecules/Fact'
+import { AgenticTranscript } from './AgenticTranscript'
 
 type RunListProps = {
   readonly runs: readonly WorkItemRun[]
@@ -195,10 +196,13 @@ const LogsBody = ({ execution }: { readonly execution: RunExecutionLogs | null }
       {execution.stdout.length > 0 ? <LogBlock label="Stdout" text={execution.stdout} /> : null}
       {execution.stderr.length > 0 ? <LogBlock label="Stderr" text={execution.stderr} /> : null}
       {execution.transcript !== null && execution.transcript.length > 0 ? (
-        <TranscriptBlock
-          text={execution.transcript}
-          truncated={execution.transcriptTruncated}
-        />
+        <div className="flex flex-col gap-2">
+          <span className="text-xs tracking-[0.12em] text-muted uppercase">Transcript</span>
+          <AgenticTranscript
+            text={execution.transcript}
+            truncated={execution.transcriptTruncated}
+          />
+        </div>
       ) : null}
     </div>
   )
@@ -215,71 +219,3 @@ const LogBlock = ({ label, text }: { readonly label: string; readonly text: stri
     <pre className="overflow-x-auto whitespace-pre-wrap text-xs text-fg">{text}</pre>
   </div>
 )
-
-type TranscriptLine = {
-  readonly role: string
-  readonly text: string
-}
-
-const TranscriptBlock = ({
-  text,
-  truncated,
-}: {
-  readonly text: string
-  readonly truncated: boolean
-}) => {
-  const lines = parseTranscriptLines(text)
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs tracking-[0.12em] text-muted uppercase">Transcript</span>
-      {truncated ? <p className="text-xs text-muted">Transcript truncated for display.</p> : null}
-      {lines !== null ? (
-        <div className="flex flex-col gap-2">
-          {lines.map((line, index) => (
-            <div key={`${line.role}-${index}`} className="border border-line px-3 py-2">
-              <p className="text-xs tracking-[0.12em] text-muted uppercase">{line.role}</p>
-              <p className="whitespace-pre-wrap text-sm text-fg">{line.text}</p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <pre className="overflow-x-auto whitespace-pre-wrap text-xs text-fg">{text}</pre>
-      )}
-    </div>
-  )
-}
-
-const parseTranscriptLines = (text: string): readonly TranscriptLine[] | null => {
-  const lines: TranscriptLine[] = []
-  for (const raw of text.split('\n')) {
-    const trimmed = raw.trim()
-    if (trimmed.length === 0) {
-      continue
-    }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(trimmed) as unknown
-    } catch {
-      return null
-    }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return null
-    }
-    const record = parsed as Record<string, unknown>
-    const role =
-      typeof record['role'] === 'string'
-        ? record['role']
-        : typeof record['type'] === 'string'
-          ? record['type']
-          : 'event'
-    const content = record['content'] ?? record['text'] ?? record['message']
-    const contentText =
-      typeof content === 'string'
-        ? content
-        : content === undefined
-          ? JSON.stringify(record, null, 2)
-          : JSON.stringify(content, null, 2)
-    lines.push({ role, text: contentText })
-  }
-  return lines.length > 0 ? lines : null
-}

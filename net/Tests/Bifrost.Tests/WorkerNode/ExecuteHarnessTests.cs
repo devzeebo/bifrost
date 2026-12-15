@@ -28,6 +28,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -39,6 +40,72 @@ public class ExecuteHarnessTests
         ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
         ctx.Accepts.GetState(ctx.Command.WorkItemId, ctx.Command.RunId)
             .ShouldBe(HarnessAcceptState.Concluded);
+
+        ctx.Runner.LastExecutable.ShouldBe("docker");
+        ctx.Runner.LastArguments.ShouldNotBeNull();
+        ctx.Runner.LastArguments.ShouldContain("bifrost/node");
+        ctx.Runner.LastArguments.ShouldContain("--entrypoint");
+        ctx.Runner.LastArguments.ShouldContain("node");
+        ctx.Runner.LastArguments.ShouldContain("/opt/bifrost/run-harness.mjs");
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_WORKSPACE=/workspace");
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_AGENT_ROOT=/opt/bifrost/agent");
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_INPUT=/agent/input");
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_OUTPUT=/agent/output");
+        var inputHost = VolumeHost(ctx.Runner.LastArguments, "/agent/input");
+        var outputHost = VolumeHost(ctx.Runner.LastArguments, "/agent/output");
+        inputHost.ShouldNotBeNull();
+        outputHost.ShouldNotBeNull();
+        ctx.Runner.LastArguments.ShouldContain($"{inputHost}:/agent/input:ro");
+        ctx.Runner.LastArguments.ShouldContain($"{outputHost}:/agent/output");
+        HasWorkdir(ctx.Runner.LastArguments, "/workspace").ShouldBeTrue();
+        ctx.Runner.LastArguments.ShouldNotContain(a =>
+            a.Contains("/root/.ssh/", StringComparison.Ordinal)
+        );
+
+        var meta = ctx.Bus.Published.OfType<ReplaceRunMetadataApi.Command>().ShouldHaveSingleItem();
+        meta.Metadata!["image"]!.GetValue<string>().ShouldBe("bifrost/node");
+        meta.Metadata!["hostWorkspace"]!
+            .GetValue<string>()
+            .ShouldBe(
+                Path.Combine(ctx.Options.Value.WorkingDirectory, ctx.Command.RunId.ToString("D"))
+            );
+    }
+
+    [Fact]
+    public async Task harness_node_forwards_harness_environment_into_container()
+    {
+        var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
+        var harnessOptions = Options.Create(
+            new HarnessHostOptions
+            {
+                Identity = "test-harness",
+                WorkingDirectory = Path.Combine(Path.GetTempPath(), $"ws-{Guid.NewGuid():N}"),
+                Environment =
+                {
+                    ["BIFROST_HARNESS_MODE"] = "passthrough",
+                    ["BIFROST_AI_API_KEY"] = "test-key",
+                },
+            }
+        );
+
+        await ExecuteHarnessHandler.Handle(
+            ctx.Command,
+            ctx.Bus,
+            ctx.Identity,
+            ctx.Accepts,
+            ctx.Runs,
+            ctx.Slot,
+            ctx.Runner,
+            ctx.Skills,
+            harnessOptions,
+            ctx.DockerOptions,
+            ctx.Logs,
+            CancellationToken.None
+        );
+
+        ctx.Runner.LastArguments.ShouldNotBeNull();
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_HARNESS_MODE=passthrough");
+        ctx.Runner.LastArguments.ShouldContain("BIFROST_AI_API_KEY=test-key");
     }
 
     [Fact]
@@ -64,6 +131,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -81,7 +149,8 @@ public class ExecuteHarnessTests
         var ctx = Create(new HarnessProcessResult { Started = true, ExitCode = 0 });
         ctx.Runner.OnRun = () =>
         {
-            var dir = Path.Combine(ctx.Runner.LastWorkingDirectory!, "transcripts");
+            var outputHost = VolumeHost(ctx.Runner.LastArguments!, "/agent/output")!;
+            var dir = Path.Combine(outputHost, "transcripts");
             Directory.CreateDirectory(dir);
             File.WriteAllText(
                 Path.Combine(dir, "session.jsonl"),
@@ -100,6 +169,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -132,6 +202,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -164,6 +235,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -214,6 +286,7 @@ public class ExecuteHarnessTests
             new FakeSkillCache(),
             options,
             Options.Create(new DockerHostOptions()),
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
         await WaitUntil(() => order.Contains(first.RunId));
@@ -229,6 +302,7 @@ public class ExecuteHarnessTests
             new FakeSkillCache(),
             options,
             Options.Create(new DockerHostOptions()),
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
         await Task.Delay(50);
@@ -275,6 +349,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             dockerOptions,
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -356,6 +431,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             harnessOptions,
             dockerOptions,
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -421,6 +497,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             dockerOptions,
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -478,6 +555,7 @@ public class ExecuteHarnessTests
             ctx1.Skills,
             ctx1.Options,
             dockerOptions,
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -513,6 +591,7 @@ public class ExecuteHarnessTests
             ctx2.Skills,
             ctx1.Options,
             dockerOptions,
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -544,6 +623,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -588,6 +668,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -644,6 +725,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -703,6 +785,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -755,11 +838,13 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
+        var inputHost = VolumeHost(ctx.Runner.LastArguments!, "/agent/input")!;
         var skillPath = Path.Combine(
-            ctx.Runner.LastWorkingDirectory!,
+            inputHost,
             "skills",
             capabilityId.ToString("D"),
             "SKILL.md"
@@ -824,19 +909,20 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
-        var workspace = ctx.Runner.LastWorkingDirectory!;
-        (await File.ReadAllTextAsync(Path.Combine(workspace, "primary", "SKILL.md")))
+        var inputHost = VolumeHost(ctx.Runner.LastArguments!, "/agent/input")!;
+        (await File.ReadAllTextAsync(Path.Combine(inputHost, "primary", "SKILL.md")))
             .ShouldBe("# Primary\n");
         (
             await File.ReadAllTextAsync(
-                Path.Combine(workspace, "skills", supportCapability.ToString("D"), "SKILL.md")
+                Path.Combine(inputHost, "skills", supportCapability.ToString("D"), "SKILL.md")
             )
         ).ShouldBe("# Support\n");
         Directory
-            .Exists(Path.Combine(workspace, "skills", primaryCapability.ToString("D")))
+            .Exists(Path.Combine(inputHost, "skills", primaryCapability.ToString("D")))
             .ShouldBeFalse();
         ctx.Bus.Published.OfType<SucceedTrackedWorkItemApi.Command>().ShouldHaveSingleItem();
     }
@@ -896,6 +982,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -946,6 +1033,7 @@ public class ExecuteHarnessTests
             ctx.Skills,
             ctx.Options,
             ctx.DockerOptions,
+            ctx.Logs,
             CancellationToken.None
         );
 
@@ -990,6 +1078,7 @@ public class ExecuteHarnessTests
                 }
             ),
             Options.Create(new DockerHostOptions()),
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -1035,6 +1124,7 @@ public class ExecuteHarnessTests
                 }
             ),
             Options.Create(new DockerHostOptions()),
+            new NullExecutionLogBroker(),
             CancellationToken.None
         );
 
@@ -1044,6 +1134,45 @@ public class ExecuteHarnessTests
         fail.Reason.ShouldContain("already running");
         fail.Expected!["status"]!.GetValue<string>().ShouldBe(TrackedWorkItemStatuses.Running);
         accepts.GetState(command.WorkItemId, command.RunId).ShouldBe(HarnessAcceptState.Concluded);
+    }
+
+    static string? VolumeHost(IReadOnlyList<string> args, string containerPath)
+    {
+        var suffix = $":{containerPath}";
+        var suffixRo = $":{containerPath}:ro";
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] != "-v")
+            {
+                continue;
+            }
+
+            var volume = args[i + 1];
+            if (volume.EndsWith(suffixRo, StringComparison.Ordinal))
+            {
+                return volume[..^suffixRo.Length];
+            }
+
+            if (volume.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return volume[..^suffix.Length];
+            }
+        }
+
+        return null;
+    }
+
+    static bool HasWorkdir(IReadOnlyList<string> args, string workdir)
+    {
+        for (var i = 0; i < args.Count - 1; i++)
+        {
+            if (args[i] == "-w" && args[i + 1] == workdir)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     static TestContext Create(HarnessProcessResult result, JsonNode? writeOutputs = null)
@@ -1072,7 +1201,8 @@ public class ExecuteHarnessTests
                     WorkingDirectory = Path.Combine(Path.GetTempPath(), $"ws-{Guid.NewGuid():N}"),
                 }
             ),
-            Options.Create(new DockerHostOptions())
+            Options.Create(new DockerHostOptions()),
+            new NullExecutionLogBroker()
         );
     }
 
@@ -1102,7 +1232,8 @@ public class ExecuteHarnessTests
         FixedRunner Runner,
         FakeSkillCache Skills,
         IOptions<HarnessHostOptions> Options,
-        IOptions<DockerHostOptions> DockerOptions
+        IOptions<DockerHostOptions> DockerOptions,
+        IExecutionLogBroker Logs
     );
 
     sealed class FakeSkillCache : ISkillDocumentCache
@@ -1159,8 +1290,12 @@ public class ExecuteHarnessTests
             OnRun?.Invoke();
             if (writeOutputs is not null)
             {
+                var outputRoot =
+                    arguments is null
+                        ? workingDirectory
+                        : VolumeHost(arguments, "/agent/output") ?? workingDirectory;
                 await File.WriteAllTextAsync(
-                    Path.Combine(workingDirectory, OutputPortValidation.OutputsFileName),
+                    Path.Combine(outputRoot, OutputPortValidation.OutputsFileName),
                     writeOutputs.ToJsonString()
                 );
             }

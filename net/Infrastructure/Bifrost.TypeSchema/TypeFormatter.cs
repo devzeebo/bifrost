@@ -33,13 +33,50 @@ static class TypeFormatter
             TupleType t => FormatTuple(t.Elements, style, indent),
             RecordType r => FormatRecord(r.Value, style, indent),
             RepositoryType => "Repository",
+            DocumentedType d => FormatDocumented(d.Description, d.Type, style, indent),
             ObjectType o => style == FormatStyle.Minify
                 ? FormatObjectMinify(o)
                 : FormatObjectPretty(o, indent),
             _ => throw new TypeSchemaException($"Unsupported type node '{type.GetType().Name}'."),
         };
 
-    static bool NeedsParensForArray(TypeNode type) => type is UnionType;
+    static bool NeedsParensForArray(TypeNode type) => type is UnionType or DocumentedType;
+
+    static string FormatJsDocMinify(string description) => $"/** {description} */";
+
+    static string FormatJsDocPretty(string description, int indent)
+    {
+        var pad = new string(' ', indent);
+        if (!description.Contains('\n'))
+        {
+            return $"{pad}/** {description} */";
+        }
+
+        var lines = description.Split('\n');
+        var body = string.Join('\n', lines.Select(line => $"{pad} * {line}"));
+        return $"{pad}/**\n{body}\n{pad} */";
+    }
+
+    static string FormatDocumented(
+        string description,
+        TypeNode type,
+        FormatStyle style,
+        int indent
+    )
+    {
+        var inner = Format(type, style, indent);
+        if (style == FormatStyle.Minify)
+        {
+            return FormatJsDocMinify(description) + inner;
+        }
+
+        if (!description.Contains('\n') && !IsMultiline(inner))
+        {
+            return $"{FormatJsDocMinify(description)} {inner}";
+        }
+
+        return $"{FormatJsDocPretty(description, indent)}\n{IndentBlock(inner, indent)}";
+    }
 
     static bool IsMultiline(string formatted) => formatted.Contains('\n');
 
@@ -153,21 +190,42 @@ static class TypeFormatter
                 body.Append('\n');
             }
 
-            body.Append(pad);
-            body.Append(parts[i]);
+            var partLines = parts[i].Split('\n');
+            for (var lineIndex = 0; lineIndex < partLines.Length; lineIndex++)
+            {
+                if (lineIndex > 0)
+                {
+                    body.Append('\n');
+                }
+
+                body.Append(pad);
+                body.Append(partLines[lineIndex]);
+            }
+
             body.Append(';');
         }
 
         return "{\n" + body + "\n" + closing + "}";
     }
 
-    static string FormatPropertyMinify(ObjectProperty property) =>
-        $"{FormatPropertyName(property.Name)}{(property.Optional ? "?" : "")}:{Format(property.Type, FormatStyle.Minify, 0)}";
+    static string FormatPropertyMinify(ObjectProperty property)
+    {
+        var docs =
+            property.Description is null ? "" : FormatJsDocMinify(property.Description);
+        return $"{docs}{FormatPropertyName(property.Name)}{(property.Optional ? "?" : "")}:{Format(property.Type, FormatStyle.Minify, 0)}";
+    }
 
     static string FormatPropertyPretty(ObjectProperty property, int indent)
     {
         var typeText = Format(property.Type, FormatStyle.Pretty, indent);
-        return $"{FormatPropertyName(property.Name)}{(property.Optional ? "?" : "")}: {typeText}";
+        var nameLine =
+            $"{FormatPropertyName(property.Name)}{(property.Optional ? "?" : "")}: {typeText}";
+        if (property.Description is null)
+        {
+            return nameLine;
+        }
+
+        return $"{FormatJsDocPretty(property.Description, 0)}\n{nameLine}";
     }
 
     static string FormatPropertyName(string name) =>
