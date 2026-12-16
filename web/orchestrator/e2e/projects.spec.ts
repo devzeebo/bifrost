@@ -111,6 +111,9 @@ const fulfillProjects = async (
   await page.route('**/list-repositories', async (route) => {
     await json(route, { items: repositories })
   })
+  await page.route('**/list-secrets', async (route) => {
+    await json(route, { items: [] })
+  })
   await page.route('**/register-repository', async (route) => {
     const body = postedBody(route)
     repositories.push({

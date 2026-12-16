@@ -67,6 +67,7 @@ sealed class RabbitMqBusOptions
                 "skills",
                 "workflows",
                 "projects",
+                "secrets",
             ];
         }
         else

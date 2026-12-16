@@ -127,6 +127,9 @@ async function the_projects_page_opens(this: Context) {
       if (url === '/list-repositories') {
         return json({ items: [] })
       }
+      if (url === '/list-secrets') {
+        return json({ items: [] })
+      }
       throw new Error(`unexpected fetch ${method} ${url}`)
     }),
   )

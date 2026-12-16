@@ -19,6 +19,7 @@ The stack runs from `bifrost-server/docker-compose.yml`. Default host ports:
 | `orchestrator` | 8081 | Tracked work items (run tracking, status, cancel) |
 | `work-items` | 8080 | The work-item ledger (raw items, data, metadata) |
 | `skills`     | 8082 | Skill workshop (not needed for workflow authoring) |
+| `secrets`    | 8085 | Named secret metadata (values are never returned over HTTP) |
 No authentication. JSON bodies. Errors are ProblemDetails:
 `{"status": N, "title": "...", "detail": "..."}` — always read `detail`, it
 names the Node, Port, or Connection that failed.

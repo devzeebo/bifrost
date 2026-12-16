@@ -45,6 +45,10 @@
       <Aliases>Projects</Aliases>
     </ProjectReference>
     <ProjectReference Include="..\..\Domains\Bifrost.Projects.Contracts\Bifrost.Projects.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Bifrost.Secrets\Bifrost.Secrets.csproj">
+      <Aliases>Secrets</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Bifrost.Secrets.Contracts\Bifrost.Secrets.Contracts.csproj" />
     <ProjectReference Include="..\..\Domains\Bifrost.Workflows\Bifrost.Workflows.csproj">
       <Aliases>Workflows</Aliases>
     </ProjectReference>

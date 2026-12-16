@@ -126,8 +126,14 @@ services:
       # Same absolute path as Bifrost.Docker.Ssh.HostDirectory in config/worker-node.yaml
       - /home/devzeebo/.ssh:/home/devzeebo/.ssh:ro
       - ./config/worker-node.yaml:/etc/bifrost/config.yaml:ro
-    depends_on:
-      - worker-bus
+    # Inner dockerd must be up before WorkerNode binds the RPC socket.
+    # worker-bus only retries that socket for 10s, so it waits on this healthcheck.
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   worker-bus:
     build:
@@ -137,12 +143,15 @@ services:
       Rpc__SocketPath: /run/bifrost/bus.sock
       Rpc__InstanceId: worker
       Rpc__Role: primary
+      Rpc__ConnectTimeout: "00:00:30"
       Bus__Address: worker
       Bus__NodeId: 11111111-1111-1111-1111-111111111111
     volumes:
       - worker_bus_sock:/run/bifrost
     depends_on:
       rabbitmq:
+        condition: service_healthy
+      worker-node:
         condition: service_healthy
 
   skills:
@@ -196,11 +205,13 @@ services:
       # Local workflow repos are bind-mounted under .workflows; tell git they are trusted.
       # Also ensure /var/lib/bifrost/gitconfig (workflows_git volume) lists each path —
       # libgit2 reads that file; GIT_CONFIG_* alone is not enough.
-      GIT_CONFIG_COUNT: "2"
+      GIT_CONFIG_COUNT: "3"
       GIT_CONFIG_KEY_0: "safe.directory"
       GIT_CONFIG_VALUE_0: "/var/lib/bifrost/.workflows/git-clone-branch"
       GIT_CONFIG_KEY_1: "safe.directory"
       GIT_CONFIG_VALUE_1: "/var/lib/bifrost/.workflows/plan-gate-implement"
+      GIT_CONFIG_KEY_2: "safe.directory"
+      GIT_CONFIG_VALUE_2: "/var/lib/bifrost/.workflows/git-commit-push"
       GIT_CONFIG_GLOBAL: "/var/lib/bifrost/gitconfig"
       HOME: "/var/lib/bifrost"
     ports:
@@ -271,6 +282,41 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  secrets:
+    build:
+      context: ..
+      dockerfile: net/Domains/Bifrost.Secrets/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=bifrost;Username=bifrost;Password=bifrost
+      Bifrost__BusSocket: /run/bifrost/bus.sock
+      Bifrost__Secrets__MasterKey: ${BIFROST_SECRETS_MASTER_KEY:-local-dev-secrets-master-key-not-for-production}
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8085:8080"
+    volumes:
+      - secrets_bus_sock:/run/bifrost
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  secrets-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Bifrost.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/bifrost/bus.sock
+      Rpc__InstanceId: secrets
+      Rpc__Role: primary
+      Bus__Address: secrets
+    volumes:
+      - secrets_bus_sock:/run/bifrost
+    depends_on:
+      secrets:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   bifrost_pgdata:
   rabbitmq_data:
@@ -282,4 +328,5 @@ volumes:
   skills_bus_sock:
   workflows_bus_sock:
   projects_bus_sock:
+  secrets_bus_sock:
   workflows_git:

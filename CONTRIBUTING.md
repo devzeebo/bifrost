@@ -16,6 +16,8 @@ Thanks for contributing to Bifrost.
 | `net/Domains/Bifrost.Workflows` | Workflow bounded context — node graph domain. Marten schema `workflows` (stores each workflow's git source tuple, version history, and published pointer; definitions themselves live in git) |
 | `net/Domains/Bifrost.Projects.Contracts` | Projects API contracts: projects, repositories, and links between them |
 | `net/Domains/Bifrost.Projects` | Projects bounded context — `Project` and `Repository` aggregates (repositories are registered once and linked to many projects; metadata only, no git access). Marten schema `projects` |
+| `net/Domains/Bifrost.Secrets.Contracts` | Secrets API contracts: create, rename, replace, delete, list metadata; bus-only reveal |
+| `net/Domains/Bifrost.Secrets` | Secrets bounded context — salted AES-GCM storage of global and project-scoped secrets. Marten schema `secrets`. HTTP never returns secret values. |
 | `net/Infrastructure/Bifrost.Workflows.Git.Abstractions` | Packable `IWorkflowGitProvider` abstraction; implement it to plug in your own git backend (loaded as a plugin, see below) |
 | `net/Infrastructure/Bifrost.Workflows.Git.LibGit2` | Built-in provider (assembly `libgit2`) built on LibGit2Sharp with a local bare-clone cache; shipped in the image as the `libgit2` plugin |
 | `net/Domains/Bifrost.WorkerNode` | Registers itself and heartbeats. Wolverine with a local SQLite outbox, no Postgres or Marten. Sends through `IBifrostBus` |
@@ -33,7 +35,7 @@ Thanks for contributing to Bifrost.
 
 RPC protocol: [docs/rpc.md](docs/rpc.md).
 
-Each context uses its own Marten schema (`work_items`, `orchestrator`, `skills`, `workflows`, `projects`) in the shared Postgres database. The worker node does not use that database; its durable outbox is a local SQLite file. The Work Item host shares a message bus sidecar over a unix-socket volume. The orchestrator and the worker each have their own sidecar. Compose connects those sidecars to RabbitMQ, which keeps a durable queue per service until the sidecar acks. Host images never reference NetMQ or RabbitMQ.Client. The ZeroMQ sidecar remains in the repo.
+Each context uses its own Marten schema (`work_items`, `orchestrator`, `skills`, `workflows`, `projects`, `secrets`) in the shared Postgres database. The Secrets HTTP API is on port 8085 and never returns secret values. Create and replace accept only an envelope sealed to the secrets server public key from `QUERY /get-secrets-public-key`. The bus-only `RevealSecret` query returns an envelope sealed to the caller's public key. Compose defaults a local-dev master key; production must set `BIFROST_SECRETS_MASTER_KEY`. The worker node does not use that database; its durable outbox is a local SQLite file. The Work Item host shares a message bus sidecar over a unix-socket volume. The orchestrator and the worker each have their own sidecar. Compose connects those sidecars to RabbitMQ, which keeps a durable queue per service until the sidecar acks. Host images never reference NetMQ or RabbitMQ.Client. The ZeroMQ sidecar remains in the repo.
 
 Domain work is organized by **aggregate root**. How to structure and extend an aggregate is documented in [docs/ddd-aggregate-roots.md](docs/ddd-aggregate-roots.md).
 
@@ -65,7 +67,7 @@ docker compose -f bifrost-server/docker-compose.yml up --build -d --wait
 docker save bifrost/node | docker compose -f bifrost-server/docker-compose.yml exec -T worker-node docker load
 ```
 
-`worker-node` uses `runtime: sysbox-runc`. Script workloads are true nested containers: `-v` sources are worker-local paths under `/workspaces` (same path the harness process sees). `BIFROST_WORKSPACES_HOST_PATH` is only the host→worker outer bind; it is not remapped into nested `docker run`.
+`worker-node` uses `runtime: sysbox-runc`. Script workloads are true nested containers: `-v` sources are worker-local paths under `/workspaces` (same path the harness process sees). `BIFROST_WORKSPACES_HOST_PATH` is only the host→worker outer bind; it is not remapped into nested `docker run`. Compose waits for worker-node's inner `docker info` healthcheck before starting `worker-bus`, because the bus only retries the worker RPC socket for a few seconds.
 
 ### Script-node smoke
 

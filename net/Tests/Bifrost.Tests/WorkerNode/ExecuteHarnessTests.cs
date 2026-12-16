@@ -58,6 +58,7 @@ public class ExecuteHarnessTests
         ctx.Runner.LastArguments.ShouldContain($"{inputHost}:/agent/input:ro");
         ctx.Runner.LastArguments.ShouldContain($"{outputHost}:/agent/output");
         HasWorkdir(ctx.Runner.LastArguments, "/workspace").ShouldBeTrue();
+        AssertSecretsMount(ctx.Runner.LastArguments);
         ctx.Runner.LastArguments.ShouldNotContain(a =>
             a.Contains("/root/.ssh/", StringComparison.Ordinal)
         );
@@ -360,6 +361,7 @@ public class ExecuteHarnessTests
         ctx.Runner.LastArguments.ShouldContain("--name");
         ctx.Runner.LastArguments.ShouldContain(DockerContainerName.ForRun(ctx.Command.RunId));
         ctx.Runner.LastArguments.ShouldContain($"{hostRoot}/{ctx.Command.RunId:D}:/workspace");
+        AssertSecretsMount(ctx.Runner.LastArguments);
         ctx.Runner.LastArguments.ShouldNotContain(a => a.Contains("/root/.ssh/", StringComparison.Ordinal));
 
         var bodyPath = Path.Combine(ctx.Runner.LastWorkingDirectory!, "body.mjs");
@@ -1134,6 +1136,16 @@ public class ExecuteHarnessTests
         fail.Reason.ShouldContain("already running");
         fail.Expected!["status"]!.GetValue<string>().ShouldBe(TrackedWorkItemStatuses.Running);
         accepts.GetState(command.WorkItemId, command.RunId).ShouldBe(HarnessAcceptState.Concluded);
+    }
+
+    static void AssertSecretsMount(IReadOnlyList<string> args)
+    {
+        args.ShouldContain("BIFROST_SECRETS_SOCKET=/run/bifrost/secrets.sock");
+        var host = VolumeHost(args, "/run/bifrost");
+        host.ShouldNotBeNull();
+        args.ShouldContain($"{host}:/run/bifrost");
+        args.ShouldNotContain(a => a.Contains("ghp_", StringComparison.OrdinalIgnoreCase));
+        args.ShouldNotContain(a => a.Contains("github-token=", StringComparison.OrdinalIgnoreCase));
     }
 
     static string? VolumeHost(IReadOnlyList<string> args, string containerPath)

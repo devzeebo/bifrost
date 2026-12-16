@@ -11,12 +11,15 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as ProjectsRouteImport } from './routes/projects'
+import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as ProjectsRepositoriesRouteImport } from './routes/projects.repositories'
+import { Route as SecretsIndexRouteImport } from './routes/secrets.index'
+import { Route as SecretsSecretIdRouteImport } from './routes/secrets.$secretId'
 import { Route as SkillsIndexRouteImport } from './routes/skills.index'
 import { Route as SkillsCapabilityIdRouteImport } from './routes/skills.$capabilityId'
 import { Route as SkillsNewRouteImport } from './routes/skills.new'
@@ -34,6 +37,11 @@ const IndexRoute = IndexRouteImport.update({
 const ProjectsRoute = ProjectsRouteImport.update({
   id: '/projects',
   path: '/projects',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecretsRoute = SecretsRouteImport.update({
+  id: '/secrets',
+  path: '/secrets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SkillsRoute = SkillsRouteImport.update({
@@ -65,6 +73,16 @@ const ProjectsRepositoriesRoute = ProjectsRepositoriesRouteImport.update({
   id: '/repositories',
   path: '/repositories',
   getParentRoute: () => ProjectsRoute,
+} as any)
+const SecretsIndexRoute = SecretsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => SecretsRoute,
+} as any)
+const SecretsSecretIdRoute = SecretsSecretIdRouteImport.update({
+  id: '/$secretId',
+  path: '/$secretId',
+  getParentRoute: () => SecretsRoute,
 } as any)
 const SkillsIndexRoute = SkillsIndexRouteImport.update({
   id: '/',
@@ -110,17 +128,20 @@ const WorkflowsNewRoute = WorkflowsNewRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/projects': typeof ProjectsRouteWithChildren
+  '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
   '/workflows': typeof WorkflowsRouteWithChildren
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
+  '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
   '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
@@ -130,12 +151,14 @@ export interface FileRoutesByTo {
   '/usage': typeof UsageRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
+  '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/projects': typeof ProjectsIndexRoute
+  '/secrets': typeof SecretsIndexRoute
   '/skills': typeof SkillsIndexRoute
   '/work-items': typeof WorkItemsIndexRoute
   '/workflows': typeof WorkflowsIndexRoute
@@ -144,17 +167,20 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/projects': typeof ProjectsRouteWithChildren
+  '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
   '/workflows': typeof WorkflowsRouteWithChildren
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
+  '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
   '/projects/': typeof ProjectsIndexRoute
+  '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
   '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
@@ -164,17 +190,20 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/projects'
+    | '/secrets'
     | '/skills'
     | '/usage'
     | '/workflows'
     | '/projects/$projectId'
     | '/projects/repositories'
+    | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/projects/'
+    | '/secrets/'
     | '/skills/'
     | '/work-items/'
     | '/workflows/'
@@ -184,12 +213,14 @@ export interface FileRouteTypes {
     | '/usage'
     | '/projects/$projectId'
     | '/projects/repositories'
+    | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/projects'
+    | '/secrets'
     | '/skills'
     | '/work-items'
     | '/workflows'
@@ -197,17 +228,20 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/projects'
+    | '/secrets'
     | '/skills'
     | '/usage'
     | '/workflows'
     | '/projects/$projectId'
     | '/projects/repositories'
+    | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
     | '/projects/'
+    | '/secrets/'
     | '/skills/'
     | '/work-items/'
     | '/workflows/'
@@ -216,6 +250,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ProjectsRoute: typeof ProjectsRouteWithChildren
+  SecretsRoute: typeof SecretsRouteWithChildren
   SkillsRoute: typeof SkillsRouteWithChildren
   UsageRoute: typeof UsageRoute
   WorkflowsRoute: typeof WorkflowsRouteWithChildren
@@ -237,6 +272,13 @@ declare module '@tanstack/react-router' {
       path: '/projects'
       fullPath: '/projects'
       preLoaderRoute: typeof ProjectsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/secrets': {
+      id: '/secrets'
+      path: '/secrets'
+      fullPath: '/secrets'
+      preLoaderRoute: typeof SecretsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/skills': {
@@ -280,6 +322,20 @@ declare module '@tanstack/react-router' {
       fullPath: '/projects/repositories'
       preLoaderRoute: typeof ProjectsRepositoriesRouteImport
       parentRoute: typeof ProjectsRoute
+    }
+    '/secrets/': {
+      id: '/secrets/'
+      path: '/'
+      fullPath: '/secrets/'
+      preLoaderRoute: typeof SecretsIndexRouteImport
+      parentRoute: typeof SecretsRoute
+    }
+    '/secrets/$secretId': {
+      id: '/secrets/$secretId'
+      path: '/$secretId'
+      fullPath: '/secrets/$secretId'
+      preLoaderRoute: typeof SecretsSecretIdRouteImport
+      parentRoute: typeof SecretsRoute
     }
     '/skills/': {
       id: '/skills/'
@@ -356,6 +412,19 @@ const ProjectsRouteWithChildren = ProjectsRoute._addFileChildren(
   ProjectsRouteChildren,
 )
 
+interface SecretsRouteChildren {
+  SecretsSecretIdRoute: typeof SecretsSecretIdRoute
+  SecretsIndexRoute: typeof SecretsIndexRoute
+}
+
+const SecretsRouteChildren: SecretsRouteChildren = {
+  SecretsSecretIdRoute: SecretsSecretIdRoute,
+  SecretsIndexRoute: SecretsIndexRoute,
+}
+
+const SecretsRouteWithChildren =
+  SecretsRoute._addFileChildren(SecretsRouteChildren)
+
 interface SkillsRouteChildren {
   SkillsCapabilityIdRoute: typeof SkillsCapabilityIdRoute
   SkillsNewRoute: typeof SkillsNewRoute
@@ -390,6 +459,7 @@ const WorkflowsRouteWithChildren = WorkflowsRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ProjectsRoute: ProjectsRouteWithChildren,
+  SecretsRoute: SecretsRouteWithChildren,
   SkillsRoute: SkillsRouteWithChildren,
   UsageRoute: UsageRoute,
   WorkflowsRoute: WorkflowsRouteWithChildren,

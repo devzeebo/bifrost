@@ -36,6 +36,7 @@ COPY --from=agent /src/agent /opt/bifrost/agent
 COPY --from=agent /src/lib /opt/bifrost/lib
 COPY docker/run-script.mjs /opt/bifrost/run-script.mjs
 COPY docker/run-harness.mjs /opt/bifrost/run-harness.mjs
+COPY docker/secrets.mjs /opt/bifrost/secrets.mjs
 ENV BIFROST_AGENT_ROOT=/opt/bifrost/agent \
     PATH="/usr/local/bin:/root/.local/bin:${PATH}"
 

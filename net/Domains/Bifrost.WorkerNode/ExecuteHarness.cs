@@ -83,6 +83,7 @@ public static class ExecuteHarnessHandler
             return;
         }
 
+        SecretSocketBroker? secretsBroker = null;
         try
         {
             if (!await StillHeld(bus, identity.Id, command).ConfigureAwait(false))
@@ -275,6 +276,11 @@ public static class ExecuteHarnessHandler
                     return;
                 }
 
+                secretsBroker = await SecretSocketBroker
+                    .Start(command.RunId, bus, runToken)
+                    .ConfigureAwait(false);
+                AppendSecretsContainerMounts(dockerArgs, secretsBroker.HostDirectory);
+
                 dockerArgs.Add(image);
 
                 processExecutable = "docker";
@@ -332,6 +338,11 @@ public static class ExecuteHarnessHandler
                     outputHost,
                     opts.Environment
                 );
+                secretsBroker = await SecretSocketBroker
+                    .Start(command.RunId, bus, runToken)
+                    .ConfigureAwait(false);
+                AppendSecretsContainerMounts(dockerArgs, secretsBroker.HostDirectory);
+
                 dockerArgs.Add(BifrostNodeImage);
                 dockerArgs.Add("/opt/bifrost/run-harness.mjs");
 
@@ -447,6 +458,13 @@ public static class ExecuteHarnessHandler
         catch
         {
             throw;
+        }
+        finally
+        {
+            if (secretsBroker is not null)
+            {
+                await secretsBroker.Dispose().ConfigureAwait(false);
+            }
         }
     }
 
@@ -789,6 +807,14 @@ public static class ExecuteHarnessHandler
     static string CreateIoStagingDirectory(string kind)
     {
         return Directory.CreateTempSubdirectory($"bifrost-{kind}-").FullName;
+    }
+
+    internal static void AppendSecretsContainerMounts(List<string> dockerArgs, string hostDirectory)
+    {
+        dockerArgs.Add("-v");
+        dockerArgs.Add($"{hostDirectory}:{SecretSocketBroker.ContainerMountPath}");
+        dockerArgs.Add("-e");
+        dockerArgs.Add($"BIFROST_SECRETS_SOCKET={SecretSocketBroker.ContainerSocketPath}");
     }
 
     internal static void AppendScriptSshMounts(

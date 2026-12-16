@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ProjectDetailsPanel } from '../components/organisms/ProjectDetailsPanel'
 import { ProjectRepositoriesPanel } from '../components/organisms/ProjectRepositoriesPanel'
+import { ProjectSecretsPanel } from '../components/organisms/ProjectSecretsPanel'
 import { PageLayout } from '../components/templates/PageLayout'
 import {
   archiveProject,
@@ -78,6 +79,7 @@ const ProjectPage = () => {
         onLink={(repositoryId) => afterChange(() => linkRepository(detail.id, repositoryId))}
         onUnlink={(repositoryId) => afterChange(() => unlinkRepository(detail.id, repositoryId))}
       />
+      <ProjectSecretsPanel project={detail} />
     </PageLayout>
   )
 }

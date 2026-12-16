@@ -112,7 +112,13 @@ fi
 STARTED_STACK=1
 
 echo "Loading bifrost/node into worker-node inner Docker…"
+if ! "${COMPOSE[@]}" exec -T worker-node docker info >/dev/null; then
+  dump_failed_containers
+  echo "worker-node inner Docker is not ready." >&2
+  exit 1
+fi
 if ! docker save bifrost/node | "${COMPOSE[@]}" exec -T worker-node docker load; then
+  dump_failed_containers
   echo "Failed to load bifrost/node into worker-node's dockerd." >&2
   exit 1
 fi
@@ -144,6 +150,7 @@ Bifrost local stack is up.
   Work items API   http://127.0.0.1:8080
   Orchestrator API http://127.0.0.1:8081
   Skills API       http://127.0.0.1:8082
+  Secrets API      http://127.0.0.1:8085
   RabbitMQ mgmt    http://127.0.0.1:15672  (bifrost / bifrost)
 
 Ctrl+C stops the frontend and the Docker stack (volumes are kept).

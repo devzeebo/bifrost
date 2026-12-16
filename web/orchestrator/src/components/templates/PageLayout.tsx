@@ -4,7 +4,7 @@ import { AppNav } from '../molecules/AppNav'
 type PageLayoutProps = {
   readonly title: string
   readonly subtitle: string
-  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'projects'
+  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'projects' | 'secrets'
   readonly actions?: ReactNode
   readonly children: ReactNode
 }

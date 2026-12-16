@@ -26,6 +26,7 @@ const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
     path.startsWith('/work-items') ||
     path.startsWith('/workflows') ||
     path.startsWith('/projects') ||
+    path.startsWith('/secrets') ||
     path.startsWith('/skills') ||
     path.startsWith('/usage') ||
     /\.\w+$/.test(path)
@@ -126,6 +127,18 @@ export default defineConfig({
           '/list-repositories',
         ],
         8084,
+      ),
+      ...pathsTo(
+        [
+          '/create-secret',
+          '/rename-secret',
+          '/set-secret-value',
+          '/delete-secret',
+          '/get-secret',
+          '/list-secrets',
+          '/get-secrets-public-key',
+        ],
+        8085,
       ),
       // Quota needs an auth header inject; keep it explicit on orchestrator.
       '/get-virtual-key-quota': proxyTo(8081, {
