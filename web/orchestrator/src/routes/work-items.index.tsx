@@ -85,6 +85,7 @@ const WorkItemsPage = () => {
           done={board.done}
           failed={board.failed}
           onHideDone={board.hideDone}
+          onDismissFailed={board.dismissFailed}
         />
       ) : (
         <CanceledWorkItems items={board.canceled} />

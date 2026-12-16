@@ -15,8 +15,12 @@ export type WorkItemsBoardColumns = {
   readonly canceled: readonly TrackedWorkItem[]
 }
 
+/** Terminal buckets whose items can be hidden from the board. */
+export type HideBucket = 'done' | 'failed'
+
 export type WorkItemsBoardState = WorkItemsBoardColumns & {
   readonly hideDone: (item: TrackedWorkItem) => Promise<void>
+  readonly dismissFailed: () => Promise<void>
 }
 
 const emptyBoard: WorkItemsBoardColumns = {
@@ -40,9 +44,37 @@ const bucketBoard = (
     (item) => item.status === 'claimed' || item.status === 'running' || item.status === 'executing',
   ),
   done: terminal.filter((item) => item.status === 'succeeded' && !hiddenIds.has(item.id)),
-  failed: terminal.filter((item) => item.status === 'failed'),
+  failed: terminal.filter((item) => item.status === 'failed' && !hiddenIds.has(item.id)),
   canceled: terminal.filter((item) => item.status === 'canceled'),
 })
+
+const withoutItem = (
+  columns: WorkItemsBoardColumns,
+  bucket: HideBucket,
+  id: string,
+): WorkItemsBoardColumns =>
+  bucket === 'done'
+    ? { ...columns, done: columns.done.filter((entry) => entry.id !== id) }
+    : { ...columns, failed: columns.failed.filter((entry) => entry.id !== id) }
+
+const withItemRestored = (
+  columns: WorkItemsBoardColumns,
+  bucket: HideBucket,
+  item: TrackedWorkItem,
+): WorkItemsBoardColumns =>
+  bucket === 'done'
+    ? {
+        ...columns,
+        done: columns.done.some((entry) => entry.id === item.id)
+          ? columns.done
+          : [...columns.done, item],
+      }
+    : {
+        ...columns,
+        failed: columns.failed.some((entry) => entry.id === item.id)
+          ? columns.failed
+          : [...columns.failed, item],
+      }
 
 export const useWorkItemsBoard = (): WorkItemsBoardState => {
   const [board, setBoard] = useState<WorkItemsBoardColumns>(emptyBoard)
@@ -81,12 +113,9 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
     }
   }, [hiddenIds])
 
-  const hideDone = async (item: TrackedWorkItem): Promise<void> => {
+  const hideTerminal = async (item: TrackedWorkItem, bucket: HideBucket): Promise<void> => {
     setHiddenIds((previous) => new Set([...previous, item.id]))
-    setBoard((previous) => ({
-      ...previous,
-      done: previous.done.filter((entry) => entry.id !== item.id),
-    }))
+    setBoard((previous) => withoutItem(previous, bucket, item.id))
     try {
       await hideTrackedWorkItem({ id: item.id, status: item.status })
     } catch (error) {
@@ -95,13 +124,31 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
         next.delete(item.id)
         return next
       })
-      setBoard((previous) => ({
-        ...previous,
-        done: [...previous.done, item],
-      }))
+      setBoard((previous) => withItemRestored(previous, bucket, item))
       throw error
     }
   }
 
-  return { ...board, hideDone }
+  const hideDone = (item: TrackedWorkItem): Promise<void> => hideTerminal(item, 'done')
+
+  const dismissFailed = async (): Promise<void> => {
+    const items = [...board.failed]
+    if (items.length === 0) {
+      return
+    }
+    // Optimistically clear the whole failed column, then hide each item.
+    setHiddenIds((previous) => new Set([...previous, ...items.map((item) => item.id)]))
+    setBoard((previous) => ({ ...previous, failed: [] }))
+    const results = await Promise.allSettled(
+      items.map((item) => hideTerminal(item, 'failed')),
+    )
+    const rejected = results.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    if (rejected !== undefined) {
+      throw rejected.reason
+    }
+  }
+
+  return { ...board, hideDone, dismissFailed }
 }
