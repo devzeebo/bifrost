@@ -11,6 +11,7 @@ const progressId = '33333333-3333-3333-3333-333333333333'
 const doneId = '44444444-4444-4444-4444-444444444444'
 const failedId = '55555555-5555-5555-5555-555555555555'
 const canceledId = '66666666-6666-6666-6666-666666666666'
+const doneId2 = '77777777-7777-7777-7777-777777777777'
 const workflowId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
 describe('work items route', () => {
@@ -130,6 +131,52 @@ describe('work items route', () => {
       done_item_is_gone,
     },
   })
+
+  test('hide all confirms and removes all done items', {
+    given: {
+      a_full_board,
+      another_done_item,
+    },
+    when: {
+      the_work_items_page_opens,
+      the_hide_all_button_is_clicked,
+      hide_all_is_confirmed,
+    },
+    then: {
+      hide_was_posted_for_each_done_item,
+      done_column_is_empty,
+      failed_item_remains,
+    },
+  })
+
+  test('hide all is disabled when the done column is empty', {
+    given: {
+      an_empty_board,
+    },
+    when: {
+      the_work_items_page_opens,
+    },
+    then: {
+      the_hide_all_button_is_disabled,
+    },
+  })
+
+  test('hide all rolls back items whose hide request failed', {
+    given: {
+      a_full_board,
+      another_done_item,
+      a_done_hide_that_is_rejected,
+    },
+    when: {
+      the_work_items_page_opens,
+      the_hide_all_button_is_clicked,
+      hide_all_is_confirmed,
+    },
+    then: {
+      the_hide_error_is_reported,
+      the_failed_item_is_back_in_done,
+    },
+  })
 })
 
 type Context = {
@@ -145,6 +192,7 @@ type Context = {
   posts: string[]
   inputSchema: string
   attachBodies: { data?: unknown }[]
+  failingHideIds: string[]
 }
 
 function reset_page(this: Context) {
@@ -158,6 +206,7 @@ function reset_page(this: Context) {
   this.posts = []
   this.inputSchema = 'unknown'
   this.attachBodies = []
+  this.failingHideIds = []
 }
 
 function an_empty_board(this: Context) {
@@ -194,6 +243,14 @@ function a_full_board(this: Context) {
   ]
 }
 
+function another_done_item(this: Context) {
+  this.terminal = [...this.terminal, { id: doneId2, status: 'succeeded', holderId: null }]
+}
+
+function a_done_hide_that_is_rejected(this: Context) {
+  this.failingHideIds = [doneId]
+}
+
 async function the_work_items_page_opens(this: Context) {
   const pending = this.pending
   const active = this.active
@@ -201,6 +258,7 @@ async function the_work_items_page_opens(this: Context) {
   const workflows = this.workflows
   const context = this
   const inputSchema = this.inputSchema
+  const failingHideIds = this.failingHideIds
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -250,6 +308,9 @@ async function the_work_items_page_opens(this: Context) {
       if (url.includes('/hide-tracked-work-item') && method === 'POST') {
         context.posts.push('hide')
         const body = JSON.parse(String(init?.body ?? '{}')) as { id?: string }
+        if (body.id !== undefined && failingHideIds.includes(body.id)) {
+          return new Response(null, { status: 409 })
+        }
         if (body.id !== undefined) {
           context.terminal = context.terminal.filter((item) => item.id !== body.id)
         }
@@ -399,6 +460,48 @@ async function done_item_is_gone() {
     expect(screen.queryByText('44444444')).not.toBeInTheDocument()
   })
   expect(screen.getByText('55555555')).toBeInTheDocument()
+}
+
+async function the_hide_all_button_is_clicked() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Hide all' }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+}
+
+async function hide_all_is_confirmed() {
+  const dialog = await screen.findByRole('dialog')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Hide all' }))
+}
+
+async function hide_was_posted_for_each_done_item(this: Context) {
+  await vi.waitFor(() => {
+    expect(this.posts.filter((post) => post === 'hide')).toHaveLength(2)
+  })
+}
+
+async function done_column_is_empty() {
+  await vi.waitFor(() => {
+    expect(screen.queryByText('44444444')).not.toBeInTheDocument()
+    expect(screen.queryByText('77777777')).not.toBeInTheDocument()
+  })
+}
+
+async function failed_item_remains() {
+  expect(screen.getByText('55555555')).toBeInTheDocument()
+}
+
+async function the_hide_all_button_is_disabled() {
+  expect(await screen.findByRole('button', { name: 'Hide all' })).toBeDisabled()
+}
+
+async function the_hide_error_is_reported() {
+  expect(await screen.findByText('Hide failed for 1 item(s)')).toBeInTheDocument()
+}
+
+async function the_failed_item_is_back_in_done() {
+  await vi.waitFor(() => {
+    expect(screen.getByText('44444444')).toBeInTheDocument()
+  })
+  expect(screen.queryByText('77777777')).not.toBeInTheDocument()
 }
 
 const jsonResponse = (body: unknown): Response =>

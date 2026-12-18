@@ -17,6 +17,7 @@ export type WorkItemsBoardColumns = {
 
 export type WorkItemsBoardState = WorkItemsBoardColumns & {
   readonly hideDone: (item: TrackedWorkItem) => Promise<void>
+  readonly hideAllDone: () => Promise<void>
 }
 
 const emptyBoard: WorkItemsBoardColumns = {
@@ -103,5 +104,33 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
     }
   }
 
-  return { ...board, hideDone }
+  const hideAllDone = async (): Promise<void> => {
+    const items = board.done
+    if (items.length === 0) {
+      return
+    }
+    setHiddenIds((previous) => new Set([...previous, ...items.map((item) => item.id)]))
+    setBoard((previous) => ({ ...previous, done: [] }))
+    const results = await Promise.allSettled(
+      items.map((item) => hideTrackedWorkItem({ id: item.id, status: item.status })),
+    )
+    const failedItems = items.filter((_, index) => results[index]?.status === 'rejected')
+    if (failedItems.length === 0) {
+      return
+    }
+    setHiddenIds((previous) => {
+      const next = new Set(previous)
+      for (const item of failedItems) {
+        next.delete(item.id)
+      }
+      return next
+    })
+    setBoard((previous) => ({
+      ...previous,
+      done: [...previous.done, ...failedItems],
+    }))
+    throw new Error(`Hide failed for ${failedItems.length} item(s)`)
+  }
+
+  return { ...board, hideDone, hideAllDone }
 }
