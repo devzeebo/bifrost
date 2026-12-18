@@ -43,6 +43,28 @@ test('canceled subtab shows canceled items', async ({ page }) => {
   await expect(page.getByText('In progress')).toHaveCount(0)
 })
 
+test('hide all removes done items after confirmation', async ({ page }) => {
+  await fulfillBoard(page, {
+    pending: [],
+    active: [],
+    terminal: [
+      { id: doneId, status: 'succeeded', holderId: null },
+      { id: failedId, status: 'failed', holderId: null },
+    ],
+  })
+  await page.route('**/hide-tracked-work-item', async (route: Route) => {
+    await route.fulfill({ status: 204 })
+  })
+  await page.goto('/work-items')
+  await expect(page.getByText('44444444')).toBeVisible()
+  await page.getByRole('button', { name: 'Hide all' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByRole('button', { name: 'Hide all' }).click()
+  await expect(page.getByText('44444444')).toHaveCount(0)
+  await expect(page.getByText('55555555')).toBeVisible()
+})
+
 const fulfillBoard = async (
   page: Page,
   data: {
