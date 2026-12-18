@@ -19,10 +19,10 @@ public static class HideTrackedWorkItemHandler
             );
         }
 
-        if (item.Status != TrackedWorkItemStatuses.Succeeded)
+        if (item.Status is not (TrackedWorkItemStatuses.Succeeded or TrackedWorkItemStatuses.Failed))
         {
             throw new CommandValidationException(
-                $"Tracked work item {command.Id} can only be hidden when succeeded (actual '{item.Status}')."
+                $"Tracked work item {command.Id} can only be hidden when succeeded or failed (actual '{item.Status}')."
             );
         }
     }

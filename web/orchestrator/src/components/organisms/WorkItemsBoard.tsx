@@ -8,6 +8,7 @@ type Column = {
   readonly empty: string
   readonly items: readonly TrackedWorkItem[]
   readonly onHideItem?: ((item: TrackedWorkItem) => void) | undefined
+  readonly onDismissAll?: (() => void) | undefined
 }
 
 type WorkItemsBoardProps = {
@@ -17,6 +18,7 @@ type WorkItemsBoardProps = {
   readonly done: readonly TrackedWorkItem[]
   readonly failed: readonly TrackedWorkItem[]
   readonly onHideDone?: (item: TrackedWorkItem) => Promise<void>
+  readonly onDismissFailed?: () => Promise<void>
 }
 
 export const WorkItemsBoard = ({
@@ -26,10 +28,13 @@ export const WorkItemsBoard = ({
   done,
   failed,
   onHideDone,
+  onDismissFailed,
 }: WorkItemsBoardProps) => {
   const [pendingHide, setPendingHide] = useState<TrackedWorkItem | null>(null)
+  const [pendingDismissAll, setPendingDismissAll] = useState(false)
   const [hideBusy, setHideBusy] = useState(false)
-  const [hideError, setHideError] = useState<string | null>(null)
+  const [dismissBusy, setDismissBusy] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const columns: readonly Column[] = [
     { title: 'Pending', empty: 'No pending work items.', items: pending },
@@ -43,17 +48,28 @@ export const WorkItemsBoard = ({
         onHideDone === undefined
           ? undefined
           : (item) => {
-              setHideError(null)
+              setActionError(null)
               setPendingHide(item)
             },
     },
-    { title: 'Failed', empty: 'No failed work items.', items: failed },
+    {
+      title: 'Failed',
+      empty: 'No failed work items.',
+      items: failed,
+      onDismissAll:
+        onDismissFailed === undefined
+          ? undefined
+          : () => {
+              setActionError(null)
+              setPendingDismissAll(true)
+            },
+    },
   ]
 
   return (
     <section className="flex flex-col gap-3">
       <h2 className="text-xs tracking-[0.16em] text-muted uppercase">Board</h2>
-      {hideError !== null ? <p className="text-sm text-muted">{hideError}</p> : null}
+      {actionError !== null ? <p className="text-sm text-muted">{actionError}</p> : null}
       <div className="overflow-x-auto">
         <div className="grid min-w-[64rem] grid-cols-5 gap-3">
           {columns.map((column) => (
@@ -61,6 +77,7 @@ export const WorkItemsBoard = ({
               key={column.title}
               column={column}
               hideBusy={hideBusy && pendingHide !== null}
+              dismissBusy={dismissBusy}
             />
           ))}
         </div>
@@ -80,10 +97,10 @@ export const WorkItemsBoard = ({
             void onHideDone(pendingHide)
               .then(() => {
                 setPendingHide(null)
-                setHideError(null)
+                setActionError(null)
               })
               .catch((error: unknown) => {
-                setHideError(error instanceof Error ? error.message : 'Hide failed')
+                setActionError(error instanceof Error ? error.message : 'Hide failed')
               })
               .finally(() => {
                 setHideBusy(false)
@@ -97,6 +114,39 @@ export const WorkItemsBoard = ({
           }}
         />
       ) : null}
+      {pendingDismissAll ? (
+        <ConfirmDialog
+          title="Dismiss all failed work items"
+          message="Dismiss every failed work item from the board? You can still open each one by id."
+          confirmLabel="Dismiss"
+          busy={dismissBusy}
+          onConfirm={() => {
+            if (onDismissFailed === undefined) {
+              setPendingDismissAll(false)
+              return
+            }
+            setDismissBusy(true)
+            void onDismissFailed()
+              .then(() => {
+                setPendingDismissAll(false)
+                setActionError(null)
+              })
+              .catch((error: unknown) => {
+                setPendingDismissAll(false)
+                setActionError(error instanceof Error ? error.message : 'Dismiss failed')
+              })
+              .finally(() => {
+                setDismissBusy(false)
+              })
+          }}
+          onCancel={() => {
+            if (dismissBusy) {
+              return
+            }
+            setPendingDismissAll(false)
+          }}
+        />
+      ) : null}
     </section>
   )
 }
@@ -104,14 +154,28 @@ export const WorkItemsBoard = ({
 const BoardColumn = ({
   column,
   hideBusy,
+  dismissBusy,
 }: {
   readonly column: Column
   readonly hideBusy: boolean
+  readonly dismissBusy: boolean
 }) => (
   <div className="flex flex-col gap-3 border border-line bg-surface px-3 py-4">
     <div className="flex items-baseline justify-between gap-2">
       <h3 className="text-xs tracking-[0.14em] text-muted uppercase">{column.title}</h3>
-      <span className="text-xs text-muted">{column.items.length}</span>
+      <div className="flex items-center gap-2">
+        {column.onDismissAll !== undefined && column.items.length > 0 ? (
+          <button
+            type="button"
+            disabled={dismissBusy}
+            onClick={column.onDismissAll}
+            className="border border-line px-3 py-1 text-xs tracking-[0.16em] text-muted uppercase hover:text-fg disabled:opacity-50"
+          >
+            Dismiss all
+          </button>
+        ) : null}
+        <span className="text-xs text-muted">{column.items.length}</span>
+      </div>
     </div>
     {column.items.length === 0 ? (
       <p className="px-2 py-4 text-sm text-muted">{column.empty}</p>
