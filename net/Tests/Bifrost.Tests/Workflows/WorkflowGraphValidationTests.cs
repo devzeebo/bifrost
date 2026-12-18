@@ -541,6 +541,77 @@ public class WorkflowGraphValidationTests
         result.Nodes.ShouldContain(n => n.Id == implement.Id);
     }
 
+    [Fact]
+    public void empty_workflow_seeds_input_and_output_nodes()
+    {
+        var result = WorkflowGraphValidation.Validate("empty", []);
+
+        result.Nodes.Count(WorkItemInputDefaults.IsWorkItemInput).ShouldBe(1);
+        result.Nodes.Count(WorkflowOutputDefaults.IsWorkflowOutput).ShouldBe(1);
+    }
+
+    [Fact]
+    public void output_node_inherits_the_type_of_the_port_feeding_it()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var output = WorkflowOutputDefaults.CreateNode();
+        var scriptIn = Guid.NewGuid();
+        var scriptOut = Guid.NewGuid();
+        var script = ScriptNode("build", scriptIn, scriptOut) with
+        {
+            Outputs = [new WorkflowPort { Id = scriptOut, Name = "out", Schema = "{ ok: boolean }" }],
+        };
+
+        var result = WorkflowGraphValidation.Validate(
+            "typed",
+            [input, script, output],
+            [Conn(input.Outputs[0].Id, scriptIn), Conn(scriptOut, output.Inputs[0].Id)]
+        );
+
+        result.Nodes.Single(WorkflowOutputDefaults.IsWorkflowOutput).Inputs[0].Schema.ShouldContain("ok");
+    }
+
+    [Fact]
+    public void unconnected_output_node_is_unknown_even_when_saved_with_a_type()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var output = WorkflowOutputDefaults.CreateNode();
+        output = output with { Inputs = [output.Inputs[0] with { Schema = "{ stale: string }" }] };
+
+        var result = WorkflowGraphValidation.Validate("loose", [input, output]);
+
+        result.Nodes.Single(WorkflowOutputDefaults.IsWorkflowOutput).Inputs[0].Schema.ShouldBe(
+            WorkflowOutputDefaults.DefaultSchema
+        );
+    }
+
+    [Fact]
+    public void rejects_more_than_one_output_node()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+
+        var ex = Should.Throw<Exception>(() =>
+            WorkflowGraphValidation.Validate(
+                "two outputs",
+                [input, WorkflowOutputDefaults.CreateNode(), WorkflowOutputDefaults.CreateNode()]
+            )
+        );
+        ex.Message.ShouldContain("at most one output node");
+    }
+
+    [Fact]
+    public void rejects_output_node_with_output_ports()
+    {
+        var input = WorkItemInputDefaults.CreateNode();
+        var output = WorkflowOutputDefaults.CreateNode() with
+        {
+            Outputs = [new WorkflowPort { Id = Guid.NewGuid(), Name = "out", Schema = "unknown" }],
+        };
+
+        var ex = Should.Throw<Exception>(() => WorkflowGraphValidation.Validate("bad", [input, output]));
+        ex.Message.ShouldContain("cannot have output ports");
+    }
+
     static WorkflowNode ScriptNode(string name, Guid inputId, Guid outputId) =>
         new()
         {

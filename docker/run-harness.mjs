@@ -161,7 +161,9 @@ await mkdir(transcriptFolder, { recursive: true })
 const skillInstructions = await loadSkillInstructions()
 const structuredCompletionInstructions = `# Completion
 
-Tools are optional helpers. As soon as you can fill every required field of the structured output schema, stop calling tools and emit that JSON object as your final message. Do not keep exploring once you already have enough evidence to answer.`
+Tools are optional helpers. As soon as you can fill every required field of the structured output schema, stop calling tools and emit that JSON object as your final message. Do not keep exploring once you already have enough evidence to answer.
+
+Format the final message as clean, multiline JSON. Inside JSON string values, prefer backticks or single quotes instead of double quotes (or escape literal double quotes as \`\\"\`), because an unescaped \`"\` closes the JSON string early under strict schema decoding.`
 
 const modelOverride =
   process.env.BIFROST_HARNESS_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || ''
@@ -228,7 +230,18 @@ async function loadToolsForProfile(profile) {
     if (!Array.isArray(writeTools)) {
       throw new Error('tool-write must default-export Tool[]')
     }
-    tools.push(...writeTools)
+    const markStale =
+      typeof codegraph.markCodegraphStale === 'function' ? codegraph.markCodegraphStale : () => {}
+    tools.push(
+      ...writeTools.map((tool) => ({
+        ...tool,
+        execute: async (args) => {
+          const output = await tool.execute(args)
+          markStale()
+          return output
+        },
+      })),
+    )
   }
 
   return tools

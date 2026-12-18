@@ -37,21 +37,36 @@ public sealed class FakeModelClient : IModelClient
         }
 
         return Task.FromResult(
-            new ModelResponse
-            {
-                Status = "completed",
-                OutputText = "fake eval answer",
-                Output = [],
-                Usage = new LineUsage
+            Completed(
+                "fake eval answer",
+                new LineUsage
                 {
                     InputTokens = 11,
                     OutputTokens = 7,
                     TotalTokens = 18,
                     Cost = 0.02,
-                },
-            }
+                }
+            )
         );
     }
+
+    public static ModelResponse Completed(string text, LineUsage? usage = null) =>
+        new()
+        {
+            Status = "completed",
+            Output =
+            [
+                JsonSerializer.SerializeToElement(
+                    new
+                    {
+                        type = "message",
+                        role = "assistant",
+                        content = new[] { new { type = "output_text", text } },
+                    }
+                ),
+            ],
+            Usage = usage,
+        };
 }
 
 public sealed class SkillsApiFactory : WebApplicationFactory<Skills::Program>, IAsyncLifetime

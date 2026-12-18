@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { readDelegateExecution, type DelegateExecution } from '../delegateWorkflows/execution'
 import { getWorkflow, WorkflowNotFoundError } from '../workflows/api'
 import { cancelTrackedWorkItem } from './cancelTrackedWorkItem'
 import { fetchLedgerWorkItem } from './ledgerWorkItem'
@@ -32,6 +33,7 @@ export type TrackedWorkItemDetailStatus =
       readonly attachedWorkflow: AttachedWorkflow
       readonly workflowSnapshot: WorkflowSnapshotSummary | null
       readonly workflowGraph: WorkflowSnapshotGraph | null
+      readonly delegateExecution: DelegateExecution | null
       readonly nodeExecutions: readonly NodeExecutionRow[]
       readonly nodeExecutionsError: string | null
       readonly actionError: string | null
@@ -60,6 +62,7 @@ export const useTrackedWorkItemDetail = (workItemId: string): TrackedWorkItemDet
       const attachedWorkflow = await resolveAttachedWorkflow(ledger?.attachedWorkflowId ?? null)
       const workflowGraph = ledger ? readWorkflowSnapshotGraph(ledger.metadata) : null
       const workflowSnapshot = ledger ? readWorkflowSnapshot(ledger.metadata) : null
+      const delegateExecution = ledger ? readDelegateExecution(ledger.metadata) : null
       let nodeExecutions: readonly NodeExecutionRow[] = []
       let nodeExecutionsError: string | null = null
       if (ledger?.attachedWorkflowId !== null && ledger?.attachedWorkflowId !== undefined) {
@@ -78,6 +81,7 @@ export const useTrackedWorkItemDetail = (workItemId: string): TrackedWorkItemDet
         attachedWorkflow,
         workflowSnapshot,
         workflowGraph,
+        delegateExecution,
         nodeExecutions,
         nodeExecutionsError,
         actionError: null,

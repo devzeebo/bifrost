@@ -10,11 +10,15 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as DelegateWorkflowsRouteImport } from './routes/delegate-workflows'
 import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as UsageRouteImport } from './routes/usage'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
+import { Route as DelegateWorkflowsIndexRouteImport } from './routes/delegate-workflows.index'
+import { Route as DelegateWorkflowsDelegateWorkflowIdRouteImport } from './routes/delegate-workflows.$delegateWorkflowId'
+import { Route as DelegateWorkflowsNewRouteImport } from './routes/delegate-workflows.new'
 import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as ProjectsRepositoriesRouteImport } from './routes/projects.repositories'
@@ -32,6 +36,11 @@ import { Route as WorkflowsNewRouteImport } from './routes/workflows.new'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DelegateWorkflowsRoute = DelegateWorkflowsRouteImport.update({
+  id: '/delegate-workflows',
+  path: '/delegate-workflows',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProjectsRoute = ProjectsRouteImport.update({
@@ -58,6 +67,22 @@ const WorkflowsRoute = WorkflowsRouteImport.update({
   id: '/workflows',
   path: '/workflows',
   getParentRoute: () => rootRouteImport,
+} as any)
+const DelegateWorkflowsIndexRoute = DelegateWorkflowsIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => DelegateWorkflowsRoute,
+} as any)
+const DelegateWorkflowsDelegateWorkflowIdRoute =
+  DelegateWorkflowsDelegateWorkflowIdRouteImport.update({
+    id: '/$delegateWorkflowId',
+    path: '/$delegateWorkflowId',
+    getParentRoute: () => DelegateWorkflowsRoute,
+  } as any)
+const DelegateWorkflowsNewRoute = DelegateWorkflowsNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => DelegateWorkflowsRoute,
 } as any)
 const ProjectsIndexRoute = ProjectsIndexRouteImport.update({
   id: '/',
@@ -127,11 +152,14 @@ const WorkflowsNewRoute = WorkflowsNewRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/delegate-workflows': typeof DelegateWorkflowsRouteWithChildren
   '/projects': typeof ProjectsRouteWithChildren
   '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
   '/workflows': typeof WorkflowsRouteWithChildren
+  '/delegate-workflows/$delegateWorkflowId': typeof DelegateWorkflowsDelegateWorkflowIdRoute
+  '/delegate-workflows/new': typeof DelegateWorkflowsNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
   '/secrets/$secretId': typeof SecretsSecretIdRoute
@@ -140,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
+  '/delegate-workflows/': typeof DelegateWorkflowsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
@@ -149,6 +178,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/usage': typeof UsageRoute
+  '/delegate-workflows/$delegateWorkflowId': typeof DelegateWorkflowsDelegateWorkflowIdRoute
+  '/delegate-workflows/new': typeof DelegateWorkflowsNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
   '/secrets/$secretId': typeof SecretsSecretIdRoute
@@ -157,6 +188,7 @@ export interface FileRoutesByTo {
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
+  '/delegate-workflows': typeof DelegateWorkflowsIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/secrets': typeof SecretsIndexRoute
   '/skills': typeof SkillsIndexRoute
@@ -166,11 +198,14 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/delegate-workflows': typeof DelegateWorkflowsRouteWithChildren
   '/projects': typeof ProjectsRouteWithChildren
   '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
   '/workflows': typeof WorkflowsRouteWithChildren
+  '/delegate-workflows/$delegateWorkflowId': typeof DelegateWorkflowsDelegateWorkflowIdRoute
+  '/delegate-workflows/new': typeof DelegateWorkflowsNewRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/projects/repositories': typeof ProjectsRepositoriesRoute
   '/secrets/$secretId': typeof SecretsSecretIdRoute
@@ -179,6 +214,7 @@ export interface FileRoutesById {
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
+  '/delegate-workflows/': typeof DelegateWorkflowsIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
@@ -189,11 +225,14 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/delegate-workflows'
     | '/projects'
     | '/secrets'
     | '/skills'
     | '/usage'
     | '/workflows'
+    | '/delegate-workflows/$delegateWorkflowId'
+    | '/delegate-workflows/new'
     | '/projects/$projectId'
     | '/projects/repositories'
     | '/secrets/$secretId'
@@ -202,6 +241,7 @@ export interface FileRouteTypes {
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
+    | '/delegate-workflows/'
     | '/projects/'
     | '/secrets/'
     | '/skills/'
@@ -211,6 +251,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/usage'
+    | '/delegate-workflows/$delegateWorkflowId'
+    | '/delegate-workflows/new'
     | '/projects/$projectId'
     | '/projects/repositories'
     | '/secrets/$secretId'
@@ -219,6 +261,7 @@ export interface FileRouteTypes {
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
+    | '/delegate-workflows'
     | '/projects'
     | '/secrets'
     | '/skills'
@@ -227,11 +270,14 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/delegate-workflows'
     | '/projects'
     | '/secrets'
     | '/skills'
     | '/usage'
     | '/workflows'
+    | '/delegate-workflows/$delegateWorkflowId'
+    | '/delegate-workflows/new'
     | '/projects/$projectId'
     | '/projects/repositories'
     | '/secrets/$secretId'
@@ -240,6 +286,7 @@ export interface FileRouteTypes {
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
+    | '/delegate-workflows/'
     | '/projects/'
     | '/secrets/'
     | '/skills/'
@@ -249,6 +296,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  DelegateWorkflowsRoute: typeof DelegateWorkflowsRouteWithChildren
   ProjectsRoute: typeof ProjectsRouteWithChildren
   SecretsRoute: typeof SecretsRouteWithChildren
   SkillsRoute: typeof SkillsRouteWithChildren
@@ -265,6 +313,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/delegate-workflows': {
+      id: '/delegate-workflows'
+      path: '/delegate-workflows'
+      fullPath: '/delegate-workflows'
+      preLoaderRoute: typeof DelegateWorkflowsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/projects': {
@@ -301,6 +356,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/workflows'
       preLoaderRoute: typeof WorkflowsRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/delegate-workflows/': {
+      id: '/delegate-workflows/'
+      path: '/'
+      fullPath: '/delegate-workflows/'
+      preLoaderRoute: typeof DelegateWorkflowsIndexRouteImport
+      parentRoute: typeof DelegateWorkflowsRoute
+    }
+    '/delegate-workflows/$delegateWorkflowId': {
+      id: '/delegate-workflows/$delegateWorkflowId'
+      path: '/$delegateWorkflowId'
+      fullPath: '/delegate-workflows/$delegateWorkflowId'
+      preLoaderRoute: typeof DelegateWorkflowsDelegateWorkflowIdRouteImport
+      parentRoute: typeof DelegateWorkflowsRoute
+    }
+    '/delegate-workflows/new': {
+      id: '/delegate-workflows/new'
+      path: '/new'
+      fullPath: '/delegate-workflows/new'
+      preLoaderRoute: typeof DelegateWorkflowsNewRouteImport
+      parentRoute: typeof DelegateWorkflowsRoute
     }
     '/projects/': {
       id: '/projects/'
@@ -396,6 +472,22 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface DelegateWorkflowsRouteChildren {
+  DelegateWorkflowsDelegateWorkflowIdRoute: typeof DelegateWorkflowsDelegateWorkflowIdRoute
+  DelegateWorkflowsNewRoute: typeof DelegateWorkflowsNewRoute
+  DelegateWorkflowsIndexRoute: typeof DelegateWorkflowsIndexRoute
+}
+
+const DelegateWorkflowsRouteChildren: DelegateWorkflowsRouteChildren = {
+  DelegateWorkflowsDelegateWorkflowIdRoute:
+    DelegateWorkflowsDelegateWorkflowIdRoute,
+  DelegateWorkflowsNewRoute: DelegateWorkflowsNewRoute,
+  DelegateWorkflowsIndexRoute: DelegateWorkflowsIndexRoute,
+}
+
+const DelegateWorkflowsRouteWithChildren =
+  DelegateWorkflowsRoute._addFileChildren(DelegateWorkflowsRouteChildren)
+
 interface ProjectsRouteChildren {
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   ProjectsRepositoriesRoute: typeof ProjectsRepositoriesRoute
@@ -458,6 +550,7 @@ const WorkflowsRouteWithChildren = WorkflowsRoute._addFileChildren(
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  DelegateWorkflowsRoute: DelegateWorkflowsRouteWithChildren,
   ProjectsRoute: ProjectsRouteWithChildren,
   SecretsRoute: SecretsRouteWithChildren,
   SkillsRoute: SkillsRouteWithChildren,

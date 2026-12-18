@@ -9,6 +9,7 @@ public class TrackedWorkItem
     public Guid Id { get; set; }
     public string Status { get; set; } = TrackedWorkItemStatuses.Pending;
     public Guid? HolderId { get; set; }
+    public Guid? ClaimedRunId { get; set; }
     public int HoldCount { get; set; }
     public bool ScheduleDispatch { get; set; } = true;
     public Guid? RootWorkItemId { get; set; }
@@ -19,6 +20,7 @@ public class TrackedWorkItem
         Id = e.Id;
         Status = TrackedWorkItemStatuses.Normalize(e.Status);
         HolderId = null;
+        ClaimedRunId = null;
         HoldCount = 0;
         ScheduleDispatch = e.ScheduleDispatch;
         RootWorkItemId = e.RootWorkItemId;
@@ -28,6 +30,7 @@ public class TrackedWorkItem
     {
         Status = TrackedWorkItemStatuses.Claimed;
         HolderId = e.WorkerId;
+        ClaimedRunId = e.RunId;
     }
 
     public void Apply(TrackedWorkItemStarted _) => Status = TrackedWorkItemStatuses.Running;
@@ -36,6 +39,7 @@ public class TrackedWorkItem
     {
         Status = TrackedWorkItemStatuses.Executing;
         HolderId = null;
+        ClaimedRunId = null;
     }
 
     public void Apply(TrackedWorkItemNeedsAttention _)
@@ -50,24 +54,28 @@ public class TrackedWorkItem
     {
         Status = TrackedWorkItemStatuses.Succeeded;
         HolderId = null;
+        ClaimedRunId = null;
     }
 
     public void Apply(TrackedWorkItemFailed _)
     {
         Status = TrackedWorkItemStatuses.Failed;
         HolderId = null;
+        ClaimedRunId = null;
     }
 
     public void Apply(TrackedWorkItemReleased _)
     {
         Status = TrackedWorkItemStatuses.Pending;
         HolderId = null;
+        ClaimedRunId = null;
     }
 
     public void Apply(TrackedWorkItemCanceled _)
     {
         Status = TrackedWorkItemStatuses.Canceled;
         HolderId = null;
+        ClaimedRunId = null;
     }
 
     public void Apply(TrackedWorkItemHidden _) => Hidden = true;

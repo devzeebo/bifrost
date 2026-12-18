@@ -13,6 +13,12 @@ public static class CreateAttachedWorkItemApi
         public required JsonNode Data { get; init; }
 
         /// <summary>
+        /// Optional parent work item (e.g. a delegate workflow root) that spawned this run.
+        /// Stamped as metadata.parentWorkItemId.
+        /// </summary>
+        public Guid? ParentWorkItemId { get; init; }
+
+        /// <summary>
         /// Optional relative workspace folder under the worker workspaces root.
         /// When set, this run reuses that folder (e.g. after Git Clone and Branch)
         /// instead of minting a new empty workspace.

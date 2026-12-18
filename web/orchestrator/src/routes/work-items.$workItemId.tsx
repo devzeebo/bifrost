@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ConfirmDialog } from '../components/molecules/ConfirmDialog'
+import { DelegateExecutionViewer } from '../components/organisms/DelegateExecutionViewer'
 import { RunList } from '../components/organisms/RunList'
 import { WorkItemDetail } from '../components/organisms/WorkItemDetail'
 import { WorkflowExecutionViewer } from '../components/organisms/WorkflowExecutionViewer'
@@ -44,7 +45,14 @@ const WorkItemDetailPage = () => {
             onCancel={() => setPendingAction('cancel')}
             onRelease={() => setPendingAction('release')}
           />
-          {detail.workflowGraph !== null ? (
+          {detail.delegateExecution !== null ? (
+            <DelegateExecutionViewer
+              status={detail.item.status}
+              snapshot={detail.delegateExecution.snapshot}
+              state={detail.delegateExecution.state}
+              output={detail.delegateExecution.output}
+            />
+          ) : detail.workflowGraph !== null ? (
             <WorkflowExecutionViewer
               rootWorkItemId={detail.item.id}
               rootWorkItemData={detail.rootWorkItemData}

@@ -29,7 +29,7 @@ namespace Internal.Generated.WolverineHandlers
             System.Diagnostics.Activity.Current?.SetTag("handler.type", "Bifrost.Runs.Commands.CreateRunHandler");
             
             // The actual message execution
-            var outgoing1 = await Bifrost.Runs.Commands.CreateRunHandler.Handle(command, documentSession).ConfigureAwait(false);
+            (var outgoing1, var outgoing2) = await Bifrost.Runs.Commands.CreateRunHandler.Handle(command, documentSession).ConfigureAwait(false);
 
             if (outgoing1 != null)
             {
@@ -38,6 +38,10 @@ namespace Internal.Generated.WolverineHandlers
                 outgoing1.Execute(documentSession);
 
             }
+
+            
+            // Outgoing, cascaded message
+            await context.EnqueueCascadingAsync(outgoing2).ConfigureAwait(false);
 
             
             // Save all pending changes to this Marten session

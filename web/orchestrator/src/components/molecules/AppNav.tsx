@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 type AppNavProps = {
-  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'projects' | 'secrets'
+  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'delegate-workflows' | 'projects' | 'secrets'
 }
 
 export const AppNav = ({ current }: AppNavProps) => (
@@ -36,6 +36,12 @@ export const AppNav = ({ current }: AppNavProps) => (
       className={current === 'workflows' ? 'text-signal' : 'text-muted hover:text-fg'}
     >
       Workflows
+    </Link>
+    <Link
+      to="/delegate-workflows"
+      className={current === 'delegate-workflows' ? 'text-signal' : 'text-muted hover:text-fg'}
+    >
+      Delegate workflows
     </Link>
     <Link
       to="/projects"

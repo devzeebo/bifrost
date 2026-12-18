@@ -74,7 +74,6 @@ services:
       ASPNETCORE_URLS: http://+:8080
       Gateway__BaseUrl: ${BIFROST_GATEWAY_BASE_URL:-https://bifrost-gateway-test.improving.app}
       Gateway__VirtualKey: ${BIFROST_API_KEY:-}
-      Gateway__QuotaAccessToken: ${BIFROST_QUOTA_ACCESS_TOKEN:-}
     ports:
       - "8081:8080"
     volumes:
@@ -317,6 +316,53 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  delegate-workflows:
+    build:
+      context: ..
+      dockerfile: net/Domains/Bifrost.DelegateWorkflow/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=bifrost;Username=bifrost;Password=bifrost
+      Bifrost__BusSocket: /run/bifrost/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+      Ai__ApiKey: ${BIFROST_AI_API_KEY:-unset}
+      Ai__BaseUrl: ${BIFROST_AI_BASE_URL:-https://api.fireworks.ai/inference/v1/}
+      Ai__Model: ${BIFROST_AI_MODEL:-accounts/fireworks/models/llama-v3p1-70b-instruct}
+      GIT_CONFIG_GLOBAL: "/var/lib/bifrost/gitconfig"
+      HOME: "/var/lib/bifrost"
+    ports:
+      - "8086:8080"
+    volumes:
+      - delegate_workflows_bus_sock:/run/bifrost
+      - delegate_workflows_git:/var/lib/bifrost
+      # Local delegate workflow definitions repositories. Register them by the container path
+      # (/var/lib/bifrost/.delegate-workflows/<dir>). The repos are host-owned, so libgit2 needs
+      # safe.directory entries in $HOME/.gitconfig (/var/lib/bifrost/.gitconfig on this volume);
+      # it does not read GIT_CONFIG_GLOBAL.
+      - ../.delegate-workflows:/var/lib/bifrost/.delegate-workflows:rw
+      # Git provider and its credentials live in this file.
+      - ./config/delegate-workflows.yaml:/etc/bifrost/config.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  delegate-workflows-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Bifrost.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/bifrost/bus.sock
+      Rpc__InstanceId: delegate-workflows
+      Rpc__Role: primary
+      Bus__Address: delegate-workflows
+    volumes:
+      - delegate_workflows_bus_sock:/run/bifrost
+    depends_on:
+      delegate-workflows:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   bifrost_pgdata:
   rabbitmq_data:
@@ -330,3 +376,5 @@ volumes:
   projects_bus_sock:
   secrets_bus_sock:
   workflows_git:
+  delegate_workflows_bus_sock:
+  delegate_workflows_git:

@@ -12,6 +12,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         public Guid Id { get; init; }
         public required string Status { get; init; }
         public Guid? HolderId { get; init; }
+        public Guid? ClaimedRunId { get; init; }
         public int HoldCount { get; init; }
         // Null = pre-upgrade doc (dispatch); false = attached root (skip).
         public bool? ScheduleDispatch { get; init; }
@@ -38,6 +39,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Claimed,
             HolderId = e.WorkerId,
+            ClaimedRunId = e.RunId,
         };
 
     public Model Apply(TrackedWorkItemStarted _, Model view) =>
@@ -51,6 +53,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Executing,
             HolderId = null,
+            ClaimedRunId = null,
         };
 
     public Model Apply(TrackedWorkItemNeedsAttention _, Model view) =>
@@ -71,6 +74,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Succeeded,
             HolderId = null,
+            ClaimedRunId = null,
             CompletedAt = e.Timestamp,
         };
 
@@ -79,6 +83,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Failed,
             HolderId = null,
+            ClaimedRunId = null,
             CompletedAt = e.Timestamp,
         };
 
@@ -87,6 +92,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Pending,
             HolderId = null,
+            ClaimedRunId = null,
             CompletedAt = null,
         };
 
@@ -95,6 +101,7 @@ public class TrackedWorkItemView : SingleStreamProjection<TrackedWorkItemView.Mo
         {
             Status = TrackedWorkItemStatuses.Canceled,
             HolderId = null,
+            ClaimedRunId = null,
             CompletedAt = e.Timestamp,
         };
 

@@ -1,3 +1,4 @@
+import type { DrawingApi } from '../../workflows/api'
 import { useWorkflowVersions } from '../../workflows/useWorkflowVersions'
 import type { WorkflowSource } from '../../workflows/types'
 
@@ -5,13 +6,14 @@ type WorkflowVersionPanelProps = {
   readonly workflowId: string
   /** Changes whenever the workflow was saved, so the history reloads. */
   readonly reloadKey: unknown
+  readonly api?: DrawingApi
 }
 
 export const formatSource = (source: WorkflowSource): string =>
   `${source.repository} · ${source.subpath === '' ? '/' : source.subpath} @ ${source.ref}`
 
-export const WorkflowVersionPanel = ({ workflowId, reloadKey }: WorkflowVersionPanelProps) => {
-  const { state, publish, sync } = useWorkflowVersions(workflowId, reloadKey)
+export const WorkflowVersionPanel = ({ workflowId, reloadKey, api }: WorkflowVersionPanelProps) => {
+  const { state, publish, sync } = useWorkflowVersions(workflowId, reloadKey, api)
 
   if (state.status === 'loading') {
     return <p className="px-4 py-3 text-sm text-muted">Loading versions…</p>

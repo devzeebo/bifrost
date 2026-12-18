@@ -120,7 +120,8 @@ public static class CreateAttachedWorkItemHandler
                     Status = command.Status,
                     Metadata = WorkItemInputDefaults.AttachmentMetadata(
                         command.WorkflowId,
-                        command.Workspace
+                        command.Workspace,
+                        command.ParentWorkItemId
                     ),
                     Actor = command.Actor,
                     Reason = command.Reason,

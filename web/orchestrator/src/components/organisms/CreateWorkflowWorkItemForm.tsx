@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { revalidateLogic, useForm } from '@tanstack/react-form'
 import type { TypeNode } from '@bifrost-ai/type-schema'
-import { getWorkflow, listWorkflows } from '../../workflows/api'
+import { delegateWorkflowApi } from '../../delegateWorkflows/api'
+import { workflowApi } from '../../workflows/api'
 import type { WorkflowSummary } from '../../workflows/types'
 import {
   defaultValues,
@@ -44,15 +45,44 @@ const FormActions = ({ canSubmit, submitting, onCancel }: FormActionsProps) => (
   </div>
 )
 
+type RunnableKind = 'workflow' | 'delegate-workflow'
+
+type Runnable = WorkflowSummary & { readonly kind: RunnableKind }
+
+const runnableKey = (kind: RunnableKind, id: string): string => `${kind}:${id}`
+
+const parseRunnableKey = (key: string): { readonly kind: RunnableKind; readonly id: string } | null => {
+  const separator = key.indexOf(':')
+  if (separator < 0) {
+    return null
+  }
+  const kind = key.slice(0, separator)
+  const id = key.slice(separator + 1)
+  return kind === 'workflow' || kind === 'delegate-workflow' ? { kind, id } : null
+}
+
+/** Delegate workflows are optional: the library still works when that service is not running. */
+const listRunnable = async (): Promise<readonly Runnable[]> => {
+  const [workflows, delegates] = await Promise.all([
+    workflowApi.list(),
+    delegateWorkflowApi.list().catch(() => [] as readonly WorkflowSummary[]),
+  ])
+  return [
+    ...workflows.map((item) => ({ ...item, kind: 'workflow' as const })),
+    ...delegates.map((item) => ({ ...item, kind: 'delegate-workflow' as const })),
+  ]
+}
+
 type WorkItemInputFormProps = {
   readonly workflowId: string
+  readonly kind: RunnableKind
   readonly type: TypeNode
   readonly onCancel: () => void
   readonly onSubmitted: (workItemId: string) => void
 }
 
 /** Owns the TanStack form for one workflow's input schema; remount (via `key`) to reset it. */
-const WorkItemInputForm = ({ workflowId, type, onCancel, onSubmitted }: WorkItemInputFormProps) => {
+const WorkItemInputForm = ({ workflowId, kind, type, onCancel, onSubmitted }: WorkItemInputFormProps) => {
   const [submitError, setSubmitError] = useState<string | null>(null)
   // Field names are runtime paths from the input schema, so the form is typed loosely here.
   const form = useForm({
@@ -69,7 +99,7 @@ const WorkItemInputForm = ({ workflowId, type, onCancel, onSubmitted }: WorkItem
       setSubmitError(null)
       try {
         const data = toPayload(type, value as InputFormValues)
-        const result = await submitWorkflowWorkItem({ workflowId, data })
+        const result = await submitWorkflowWorkItem({ workflowId, kind, data })
         onSubmitted(result.workItemId)
       } catch (err) {
         setSubmitError(err instanceof Error ? err.message : 'Could not submit work item')
@@ -114,15 +144,16 @@ export const CreateWorkflowWorkItemForm = ({
   onCancel,
   onSubmitted,
 }: CreateWorkflowWorkItemFormProps) => {
-  const [workflows, setWorkflows] = useState<readonly WorkflowSummary[] | null>(null)
-  const [workflowId, setWorkflowId] = useState('')
+  const [workflows, setWorkflows] = useState<readonly Runnable[] | null>(null)
+  const [selectedKey, setSelectedKey] = useState('')
+  const selected = parseRunnableKey(selectedKey)
   const [inputType, setInputType] = useState<TypeNode | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loadingLibrary, setLoadingLibrary] = useState(true)
 
   useEffect(() => {
     let cancelled = false
-    void listWorkflows()
+    void listRunnable()
       .then((items) => {
         if (cancelled) {
           return
@@ -130,7 +161,8 @@ export const CreateWorkflowWorkItemForm = ({
         // Only a published version can be run.
         const runnable = items.filter((item) => item.publishedVersion !== null)
         setWorkflows(runnable)
-        setWorkflowId((current) => current || runnable[0]?.id || '')
+        const first = runnable[0]
+        setSelectedKey((current) => current || (first ? runnableKey(first.kind, first.id) : ''))
         setLoadingLibrary(false)
       })
       .catch((err: unknown) => {
@@ -148,12 +180,14 @@ export const CreateWorkflowWorkItemForm = ({
 
   useEffect(() => {
     setInputType(null)
-    if (workflowId === '') {
+    if (selected === null) {
       return
     }
     let cancelled = false
     setError(null)
-    void getWorkflow(workflowId)
+    const api = selected.kind === 'workflow' ? workflowApi : delegateWorkflowApi
+    void api
+      .get(selected.id)
       .then((detail) => {
         if (!cancelled) {
           setInputType(readInputType(detail))
@@ -167,7 +201,7 @@ export const CreateWorkflowWorkItemForm = ({
     return () => {
       cancelled = true
     }
-  }, [workflowId])
+  }, [selectedKey])
 
   return (
     <div className="flex flex-col gap-6 border border-line bg-surface px-5 py-6">
@@ -181,9 +215,9 @@ export const CreateWorkflowWorkItemForm = ({
       <label className="flex flex-col gap-2">
         <span className="text-xs tracking-[0.16em] text-muted uppercase">Workflow</span>
         <select
-          value={workflowId}
+          value={selectedKey}
           disabled={loadingLibrary || (workflows?.length ?? 0) === 0}
-          onChange={(event) => setWorkflowId(event.target.value)}
+          onChange={(event) => setSelectedKey(event.target.value)}
           className="border border-line bg-ink px-3 py-2 text-fg outline-none focus:border-signal-dim disabled:opacity-50"
         >
           {loadingLibrary ? <option value="">Loading…</option> : null}
@@ -191,17 +225,19 @@ export const CreateWorkflowWorkItemForm = ({
             <option value="">No workflows saved</option>
           ) : null}
           {workflows?.map((workflow) => (
-            <option key={workflow.id} value={workflow.id}>
+            <option key={runnableKey(workflow.kind, workflow.id)} value={runnableKey(workflow.kind, workflow.id)}>
+              {workflow.kind === 'delegate-workflow' ? 'Delegate · ' : ''}
               {workflow.name} ({workflow.id.slice(0, 8)})
             </option>
           ))}
         </select>
       </label>
 
-      {inputType !== null ? (
+      {inputType !== null && selected !== null ? (
         <WorkItemInputForm
-          key={workflowId}
-          workflowId={workflowId}
+          key={selectedKey}
+          workflowId={selected.id}
+          kind={selected.kind}
           type={inputType}
           onCancel={onCancel}
           onSubmitted={onSubmitted}
@@ -210,7 +246,7 @@ export const CreateWorkflowWorkItemForm = ({
         <>
           {error ? (
             <p className="text-sm text-signal">{error}</p>
-          ) : workflowId !== '' ? (
+          ) : selected !== null ? (
             <p className="text-sm text-muted">Loading input…</p>
           ) : null}
           <FormActions canSubmit={false} submitting={false} onCancel={onCancel} />

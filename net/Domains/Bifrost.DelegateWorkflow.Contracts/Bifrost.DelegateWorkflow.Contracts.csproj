@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Bifrost.DelegateWorkflow.Contracts</RootNamespace>
+    <Description>Delegate workflow API contracts: nested Command/Query/Response per operation.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.MessageBus.Abstractions\Bifrost.MessageBus.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Bifrost.TypeSchema\Bifrost.TypeSchema.csproj" />
+  </ItemGroup>
+</Project>

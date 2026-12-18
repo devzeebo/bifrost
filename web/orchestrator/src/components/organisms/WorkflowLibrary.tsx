@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { WorkflowSummary } from '../../workflows/types'
 import { ConfirmDialog } from '../molecules/ConfirmDialog'
@@ -7,15 +7,18 @@ import { formatSource } from './WorkflowVersionPanel'
 type WorkflowLibraryProps = {
   readonly items: readonly WorkflowSummary[]
   readonly onDelete: (id: string) => void
+  /** Which editor a row opens; delegate workflows reuse this list. */
+  readonly kind?: 'workflow' | 'delegate-workflow'
 }
 
-export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
+export const WorkflowLibrary = ({ items, onDelete, kind = 'workflow' }: WorkflowLibraryProps) => {
+  const noun = kind === 'workflow' ? 'workflow' : 'delegate workflow'
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
 
   if (items.length === 0) {
     return (
       <p className="border border-line bg-surface px-5 py-6 text-sm text-muted">
-        No workflows yet. Create one to place nodes on the canvas.
+        No {noun}s yet. Create one to place nodes on the canvas.
       </p>
     )
   }
@@ -28,11 +31,7 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
             key={item.id}
             className="flex items-center justify-between gap-4 border-b border-line px-5 py-4 last:border-b-0 hover:bg-surface"
           >
-            <Link
-              to="/workflows/$workflowId"
-              params={{ workflowId: item.id }}
-              className="flex min-w-0 flex-1 items-center justify-between gap-4"
-            >
+            <EditLink kind={kind} id={item.id}>
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span className="text-fg">{item.name}</span>
                 <span className="truncate font-mono text-xs text-muted">
@@ -43,7 +42,7 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
                 <PublishState item={item} />
                 <span className="font-mono text-xs text-muted">{item.id.slice(0, 8)}</span>
               </span>
-            </Link>
+            </EditLink>
             <button
               type="button"
               className="border border-line px-3 py-1 text-xs tracking-[0.12em] text-signal uppercase"
@@ -58,8 +57,8 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
       </ul>
       {pendingDeleteId !== null ? (
         <ConfirmDialog
-          title="Delete workflow"
-          message="Delete this workflow?"
+          title={`Delete ${noun}`}
+          message={`Delete this ${noun}?`}
           confirmLabel="Delete"
           danger
           onConfirm={() => {
@@ -71,6 +70,31 @@ export const WorkflowLibrary = ({ items, onDelete }: WorkflowLibraryProps) => {
         />
       ) : null}
     </>
+  )
+}
+
+const EditLink = ({
+  kind,
+  id,
+  children,
+}: {
+  readonly kind: 'workflow' | 'delegate-workflow'
+  readonly id: string
+  readonly children: ReactNode
+}) => {
+  const className = 'flex min-w-0 flex-1 items-center justify-between gap-4'
+  return kind === 'workflow' ? (
+    <Link to="/workflows/$workflowId" params={{ workflowId: id }} className={className}>
+      {children}
+    </Link>
+  ) : (
+    <Link
+      to="/delegate-workflows/$delegateWorkflowId"
+      params={{ delegateWorkflowId: id }}
+      className={className}
+    >
+      {children}
+    </Link>
   )
 }
 

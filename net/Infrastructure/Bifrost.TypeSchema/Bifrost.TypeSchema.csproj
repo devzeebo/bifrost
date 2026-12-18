@@ -8,4 +8,8 @@
       TypeScript type expression dialect ↔ JSON Schema converters for bifrost port and tool schemas.
     </Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.6.0" />
+  </ItemGroup>
 </Project>

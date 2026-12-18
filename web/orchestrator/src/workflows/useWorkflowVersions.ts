@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { listWorkflowVersions, publishWorkflowVersion, syncWorkflow } from './api'
+import { type DrawingApi, workflowApi } from './api'
 import type { WorkflowVersionList } from './types'
 
 type VersionsState =
@@ -21,13 +21,14 @@ type VersionsControls = {
 export const useWorkflowVersions = (
   workflowId: string,
   reloadKey: unknown,
+  api: DrawingApi = workflowApi,
 ): { readonly state: VersionsState } & VersionsControls => {
   const [state, setState] = useState<VersionsState>({ status: 'loading' })
 
   const load = useCallback(
     async (isCancelled: () => boolean) => {
       try {
-        const versions = await listWorkflowVersions(workflowId)
+        const versions = await api.listVersions(workflowId)
         if (!isCancelled()) {
           setState({ status: 'ready', versions, busy: false, actionError: null })
         }
@@ -40,7 +41,7 @@ export const useWorkflowVersions = (
         }
       }
     },
-    [workflowId],
+    [api, workflowId],
   )
 
   useEffect(() => {
@@ -71,7 +72,7 @@ export const useWorkflowVersions = (
 
   return {
     state,
-    publish: (versionId) => act(() => publishWorkflowVersion(workflowId, versionId)),
-    sync: () => act(() => syncWorkflow(workflowId)),
+    publish: (versionId) => act(() => api.publish(workflowId, versionId)),
+    sync: () => act(() => api.sync(workflowId)),
   }
 }

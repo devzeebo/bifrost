@@ -9,6 +9,8 @@
     <Project Path="../net/Domains/Bifrost.Skills/Bifrost.Skills.csproj" />
     <Project Path="../net/Domains/Bifrost.Workflows.Contracts/Bifrost.Workflows.Contracts.csproj" />
     <Project Path="../net/Domains/Bifrost.Workflows/Bifrost.Workflows.csproj" />
+    <Project Path="../net/Domains/Bifrost.DelegateWorkflow.Contracts/Bifrost.DelegateWorkflow.Contracts.csproj" />
+    <Project Path="../net/Domains/Bifrost.DelegateWorkflow/Bifrost.DelegateWorkflow.csproj" />
     <Project Path="../net/Domains/Bifrost.Projects.Contracts/Bifrost.Projects.Contracts.csproj" />
     <Project Path="../net/Domains/Bifrost.Projects/Bifrost.Projects.csproj" />
     <Project Path="../net/Domains/Bifrost.Secrets.Contracts/Bifrost.Secrets.Contracts.csproj" />

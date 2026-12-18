@@ -68,6 +68,7 @@ sealed class RabbitMqBusOptions
                 "workflows",
                 "projects",
                 "secrets",
+                "delegate-workflows",
             ];
         }
         else

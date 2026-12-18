@@ -22,7 +22,6 @@ public static class GatewayServiceCollectionExtensions
             {
                 options.BaseUrl = bound.BaseUrl;
                 options.VirtualKey = bound.VirtualKey;
-                options.QuotaAccessToken = bound.QuotaAccessToken;
             });
 
             services.AddHttpClient(

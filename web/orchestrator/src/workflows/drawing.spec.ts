@@ -8,11 +8,13 @@ import {
   definitionForStyle,
   emptyDrawing,
   isDrawingDirty,
+  isWorkflowOutputNode,
   moveNode,
   nextUniquePortName,
   readHarnessSpec,
   readScriptSpec,
   readSkills,
+  removeConnection,
   removeNode,
   removePort,
   snapshotDrawing,
@@ -131,12 +133,12 @@ describe('workflow drawing', () => {
     },
   })
 
-  test('emptyDrawing seeds a work-item-input node', {
+  test('emptyDrawing seeds the work-item-input and output nodes', {
     given: {
       an_empty_drawing,
     },
     then: {
-      drawing_has_only_the_work_item_input,
+      drawing_has_only_the_static_nodes,
     },
   })
 
@@ -148,7 +150,56 @@ describe('workflow drawing', () => {
       removing_the_work_item_input,
     },
     then: {
-      drawing_has_only_the_work_item_input,
+      drawing_has_only_the_static_nodes,
+    },
+  })
+
+  test('removeNode leaves the output node in place', {
+    given: {
+      an_empty_drawing,
+    },
+    when: {
+      removing_the_output_node,
+    },
+    then: {
+      drawing_has_only_the_static_nodes,
+    },
+  })
+
+  test('removePort leaves the output port in place', {
+    given: {
+      an_empty_drawing,
+    },
+    when: {
+      removing_the_output_port,
+    },
+    then: {
+      output_node_keeps_its_port,
+    },
+  })
+
+  test('output port inherits the schema of the port feeding it', {
+    given: {
+      a_drawing_with_a_typed_producer_and_output,
+    },
+    when: {
+      connecting_the_producer_to_the_output,
+    },
+    then: {
+      output_port_schema_is_the_producer_schema,
+    },
+  })
+
+  test('output port falls back to unknown when disconnected', {
+    given: {
+      a_drawing_with_a_typed_producer_and_output,
+      the_producer_is_connected_to_the_output,
+    },
+    when: {
+      removing_the_output_connection,
+    },
+    then: {
+      output_port_schema_is_unknown,
     },
   })
 
@@ -263,10 +314,64 @@ function removing_the_work_item_input(this: Context) {
   this.drawing = removeNode(this.drawing, entry!.id)
 }
 
-function drawing_has_only_the_work_item_input(this: Context) {
-  expect(this.drawing.nodes).toHaveLength(1)
-  expect(this.drawing.nodes[0]?.definition?.style).toBe('work-item-input')
+function removing_the_output_node(this: Context) {
+  this.drawing = removeNode(this.drawing, outputNodeOf(this.drawing).id)
+}
+
+function removing_the_output_port(this: Context) {
+  const output = outputNodeOf(this.drawing)
+  this.drawing = removePort(this.drawing, output.id, output.inputs[0]!.id)
+}
+
+function drawing_has_only_the_static_nodes(this: Context) {
+  expect(this.drawing.nodes.map((node) => node.definition?.style)).toEqual([
+    'work-item-input',
+    'output',
+  ])
   expect(this.drawing.connections).toEqual([])
+}
+
+function output_node_keeps_its_port(this: Context) {
+  expect(outputNodeOf(this.drawing).inputs.map((port) => port.name)).toEqual(['output'])
+}
+
+function a_drawing_with_a_typed_producer_and_output(this: Context) {
+  this.producer = {
+    id: '22222222-2222-2222-2222-222222222222',
+    name: 'A',
+    position: { x: 0, y: 0 },
+    inputs: [],
+    outputs: [{ id: 'out-1', name: 'out', schema: '{ summary: string }' }],
+    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+  }
+  const base = emptyDrawing('11111111-1111-1111-1111-111111111111')
+  this.drawing = { ...base, nodes: [...base.nodes, this.producer] }
+}
+
+function connecting_the_producer_to_the_output(this: Context) {
+  this.drawing = addConnection(this.drawing, 'out-1', outputNodeOf(this.drawing).inputs[0]!.id)
+}
+
+function the_producer_is_connected_to_the_output(this: Context) {
+  connecting_the_producer_to_the_output.call(this)
+}
+
+function removing_the_output_connection(this: Context) {
+  this.drawing = removeConnection(this.drawing, this.drawing.connections[0]!.id)
+}
+
+function output_port_schema_is_the_producer_schema(this: Context) {
+  expect(outputNodeOf(this.drawing).inputs[0]?.schema).toBe('{ summary: string }')
+}
+
+function output_port_schema_is_unknown(this: Context) {
+  expect(outputNodeOf(this.drawing).inputs[0]?.schema).toBe('unknown')
+}
+
+const outputNodeOf = (drawing: WorkflowDrawing): WorkflowNode => {
+  const node = drawing.nodes.find(isWorkflowOutputNode)
+  expect(node).toBeDefined()
+  return node!
 }
 
 function a_drawing_with_one_node(this: Context) {

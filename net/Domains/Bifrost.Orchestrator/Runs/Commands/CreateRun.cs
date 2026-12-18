@@ -3,8 +3,10 @@ using Bifrost.Orchestrator.Contracts;
 using Bifrost.Runs.Aggregate;
 using Bifrost.Runs.Events;
 using Bifrost.Runs.Projections;
+using Bifrost.TrackedWorkItems.Dispatch;
 using Marten;
 using Npgsql;
+using Wolverine;
 using Wolverine.Marten;
 
 namespace Bifrost.Runs.Commands;
@@ -25,7 +27,7 @@ public static class CreateRunHandler
     }
 
     [WolverinePost("/create-run"), EmptyResponse]
-    public static async Task<IStartStream?> Handle(
+    public static async Task<(IStartStream Stream, OutgoingMessages Cascades)> Handle(
         CreateRunApi.Command command,
         IDocumentSession session
     )
@@ -40,7 +42,7 @@ public static class CreateRunHandler
             .ToListAsync();
         var position = positions.Count == 0 ? 1 : positions.Max() + 1;
 
-        return MartenOps.StartStream<Run>(
+        var stream = MartenOps.StartStream<Run>(
             command.Id,
             new RunCreated
             {
@@ -56,6 +58,17 @@ public static class CreateRunHandler
                 Reason = command.Reason,
             }
         );
+
+        var cascades = new OutgoingMessages
+        {
+            new DeliverClaimedWork
+            {
+                WorkItemId = command.WorkItemId,
+                RunId = command.Id,
+            },
+        };
+
+        return (stream, cascades);
     }
 
     static async Task AcquireWorkItemLock(IDocumentSession session, Guid workItemId)

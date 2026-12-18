@@ -21,8 +21,13 @@ public class OpenAiModelClientTests
             """
             {
               "status": "completed",
-              "output_text": "hello",
-              "output": [{"type": "message"}],
+              "output": [
+                {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [{"type": "output_text", "text": "hello"}]
+                }
+              ],
               "usage": {
                 "input_tokens": 3,
                 "output_tokens": 4,
@@ -64,10 +69,100 @@ public class OpenAiModelClientTests
     }
 
     [Fact]
+    public async Task OutputText_joins_message_output_text_parts_and_ignores_other_items()
+    {
+        using var httpTest = new HttpTest();
+        httpTest.RespondWith(
+            """
+            {
+              "status": "completed",
+              "output": [
+                {"type": "reasoning", "content": [{"type": "reasoning_text", "text": "thinking"}]},
+                {
+                  "type": "message",
+                  "role": "assistant",
+                  "content": [
+                    {"type": "output_text", "text": "{\"workflow\":"},
+                    {"type": "refusal", "refusal": "ignored"},
+                    {"type": "output_text", "text": "\"a\"}"}
+                  ]
+                }
+              ]
+            }
+            """
+        );
+
+        var response = await CreateClient().CreateResponse(
+            new ModelRequest
+            {
+                Input = [JsonDocument.Parse("\"hi\"").RootElement.Clone()],
+                Tools = [],
+                SessionId = "session-1",
+            }
+        );
+
+        response.OutputText.ShouldBe("""{"workflow":"a"}""");
+    }
+
+    [Fact]
+    public async Task CreateResponse_sends_text_format_for_structured_output()
+    {
+        using var httpTest = new HttpTest();
+        httpTest.RespondWith(
+            """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}"""
+        );
+
+        var client = CreateClient();
+        await client.CreateResponse(
+            new ModelRequest
+            {
+                Input = [],
+                Tools = [],
+                SessionId = "session-1",
+                TextFormat = new TextFormat
+                {
+                    Name = "route",
+                    Strict = true,
+                    Schema = JsonDocument.Parse("""{"type":"object"}""").RootElement.Clone(),
+                },
+            }
+        );
+
+        httpTest
+            .ShouldHaveCalled("https://example.test/v1/responses")
+            .WithRequestBody(
+                "*\"text\":{\"format\":{\"type\":\"json_schema\",\"name\":\"route\",\"strict\":true,\"schema\":{\"type\":\"object\"}}}*"
+            );
+    }
+
+    [Fact]
+    public async Task CreateResponse_omits_text_format_by_default()
+    {
+        using var httpTest = new HttpTest();
+        httpTest.RespondWith(
+            """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}"""
+        );
+
+        var client = CreateClient();
+        await client.CreateResponse(
+            new ModelRequest
+            {
+                Input = [],
+                Tools = [],
+                SessionId = "session-1",
+            }
+        );
+
+        httpTest.CallLog.Single().RequestBody.ShouldNotContain("\"text\"");
+    }
+
+    [Fact]
     public async Task CreateResponse_falls_back_to_configured_model()
     {
         using var httpTest = new HttpTest();
-        httpTest.RespondWith("""{"status":"completed","output_text":"ok","output":[]}""");
+        httpTest.RespondWith(
+            """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}"""
+        );
 
         var client = CreateClient(model: "configured-model");
         await client.CreateResponse(

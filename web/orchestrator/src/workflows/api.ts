@@ -40,103 +40,84 @@ export class WorkflowConflictError extends WorkflowApiError {
   }
 }
 
-export const listWorkflows = async (): Promise<readonly WorkflowSummary[]> => {
-  const response = await fetch('/list-workflows', {
-    method: 'QUERY',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  })
-  if (!response.ok) {
-    throw new WorkflowApiError(await readErrorDetail(response))
+/** Authoring endpoints shared by workflows and delegate workflows (`/get-<noun>`, `/save-<noun>`, …). */
+export type DrawingApi = {
+  readonly list: () => Promise<readonly WorkflowSummary[]>
+  /**
+   * Loads a version. Without a ref the published version is returned (head when nothing is
+   * published); the editor passes `head` to work on the latest commit.
+   */
+  readonly get: (id: string, ref?: string) => Promise<WorkflowDetail>
+  readonly create: (drawing: WorkflowDrawing, source: WorkflowSourceInput) => Promise<void>
+  /** Registers a definition that already exists in a repository. */
+  readonly register: (input: { readonly id: string; readonly source: WorkflowSourceInput }) => Promise<void>
+  readonly listVersions: (id: string) => Promise<WorkflowVersionList>
+  readonly publish: (id: string, versionId: string) => Promise<void>
+  /** Records commits made to the ref outside Bifrost as new unpublished versions. */
+  readonly sync: (id: string) => Promise<void>
+  readonly save: (input: {
+    readonly drawing: WorkflowDrawing
+    readonly expectedVersion: number
+    readonly overwrite?: boolean
+  }) => Promise<void>
+  readonly remove: (id: string) => Promise<void>
+}
+
+export const createDrawingApi = (noun: string, service: string): DrawingApi => {
+  const query = async <T>(path: string, parse: (value: unknown) => T): Promise<T> => {
+    const response = await fetch(path, {
+      method: 'QUERY',
+      headers: {
+        accept: 'application/json',
+        'content-type': 'application/json',
+      },
+      body: '{}',
+    })
+    if (response.status === 404) {
+      throw new WorkflowNotFoundError(await readErrorDetail(response, service))
+    }
+    if (!response.ok) {
+      throw new WorkflowApiError(await readErrorDetail(response, service))
+    }
+    return parse(await response.json())
   }
-  return parseWorkflowList(await response.json())
-}
+  const post = (path: string, body: unknown) => postEmpty(path, body, service)
 
-/**
- * Loads a workflow version. Without a ref the published version is returned (head when nothing is
- * published); the editor passes `head` to work on the latest commit.
- */
-export const getWorkflow = async (id: string, ref?: string): Promise<WorkflowDetail> => {
-  const path = ref === undefined ? `/get-workflow/${id}` : `/get-workflow/${id}/${encodeURIComponent(ref)}`
-  const response = await fetch(path, {
-    method: 'QUERY',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  })
-  if (response.status === 404) {
-    throw new WorkflowNotFoundError(await readErrorDetail(response))
+  return {
+    list: () => query(`/list-${noun}s`, parseWorkflowList),
+    get: (id, ref) =>
+      query(
+        ref === undefined ? `/get-${noun}/${id}` : `/get-${noun}/${id}/${encodeURIComponent(ref)}`,
+        parseWorkflowDetail,
+      ),
+    create: (drawing, source) => post(`/create-${noun}`, { ...serializeDrawing(drawing), source }),
+    register: (input) => post(`/create-${noun}`, { id: input.id, source: input.source }),
+    listVersions: (id) => query(`/list-${noun}-versions/${id}`, parseWorkflowVersionList),
+    publish: (id, versionId) => post(`/publish-${noun}-version`, { id, versionId }),
+    sync: (id) => post(`/sync-${noun}`, { id }),
+    save: (input) =>
+      post(`/save-${noun}`, {
+        ...serializeDrawing(input.drawing),
+        expectedVersion: input.expectedVersion,
+        overwrite: input.overwrite ?? false,
+      }),
+    remove: (id) => post(`/delete-${noun}`, { id }),
   }
-  if (!response.ok) {
-    throw new WorkflowApiError(await readErrorDetail(response))
-  }
-  return parseWorkflowDetail(await response.json())
 }
 
-export const createWorkflow = async (
-  drawing: WorkflowDrawing,
-  source: WorkflowSourceInput,
-): Promise<void> => {
-  await postEmpty('/create-workflow', { ...serializeDrawing(drawing), source })
-}
+export const workflowApi = createDrawingApi('workflow', 'Workflows')
 
-/** Registers a workflow that already exists in a repository. */
-export const registerWorkflowFromRepository = async (input: {
-  readonly id: string
-  readonly source: WorkflowSourceInput
-}): Promise<void> => {
-  await postEmpty('/create-workflow', { id: input.id, source: input.source })
-}
+export const listWorkflows = workflowApi.list
+export const getWorkflow = workflowApi.get
+export const createWorkflow = workflowApi.create
+export const registerWorkflowFromRepository = workflowApi.register
+export const listWorkflowVersions = workflowApi.listVersions
+export const publishWorkflowVersion = workflowApi.publish
+export const syncWorkflow = workflowApi.sync
+export const saveWorkflow = workflowApi.save
+export const deleteWorkflow = workflowApi.remove
 
-export const listWorkflowVersions = async (id: string): Promise<WorkflowVersionList> => {
-  const response = await fetch(`/list-workflow-versions/${id}`, {
-    method: 'QUERY',
-    headers: {
-      accept: 'application/json',
-      'content-type': 'application/json',
-    },
-    body: '{}',
-  })
-  if (response.status === 404) {
-    throw new WorkflowNotFoundError(await readErrorDetail(response))
-  }
-  if (!response.ok) {
-    throw new WorkflowApiError(await readErrorDetail(response))
-  }
-  return parseWorkflowVersionList(await response.json())
-}
-
-export const publishWorkflowVersion = async (id: string, versionId: string): Promise<void> => {
-  await postEmpty('/publish-workflow-version', { id, versionId })
-}
-
-/** Records commits made to the workflow's ref outside Bifrost as new unpublished versions. */
-export const syncWorkflow = async (id: string): Promise<void> => {
-  await postEmpty('/sync-workflow', { id })
-}
-
-export const saveWorkflow = async (input: {
-  readonly drawing: WorkflowDrawing
-  readonly expectedVersion: number
-  readonly overwrite?: boolean
-}): Promise<void> => {
-  await postEmpty('/save-workflow', {
-    ...serializeDrawing(input.drawing),
-    expectedVersion: input.expectedVersion,
-    overwrite: input.overwrite ?? false,
-  })
-}
-
-export const deleteWorkflow = async (id: string): Promise<void> => {
-  await postEmpty('/delete-workflow', { id })
-}
-
-const serializeDrawing = (drawing: WorkflowDrawing) => ({
+export const serializeDrawing = (drawing: WorkflowDrawing) => ({
   id: drawing.id,
   name: drawing.name,
   nodes: drawing.nodes.map(serializeNode),
@@ -164,7 +145,7 @@ const serializePort = (port: WorkflowPort) => ({
   schema: port.schema,
 })
 
-const postEmpty = async (path: string, body: unknown): Promise<void> => {
+export const postEmpty = async (path: string, body: unknown, service = 'Workflows'): Promise<void> => {
   const response = await fetch(path, {
     method: 'POST',
     headers: {
@@ -176,7 +157,7 @@ const postEmpty = async (path: string, body: unknown): Promise<void> => {
   if (response.ok) {
     return
   }
-  const detail = await readErrorDetail(response)
+  const detail = await readErrorDetail(response, service)
   if (response.status === 400) {
     throw new WorkflowValidationError(detail)
   }
@@ -189,7 +170,7 @@ const postEmpty = async (path: string, body: unknown): Promise<void> => {
   throw new WorkflowApiError(detail)
 }
 
-const readErrorDetail = async (response: Response): Promise<string> => {
+export const readErrorDetail = async (response: Response, service = 'Workflows'): Promise<string> => {
   try {
     const body: unknown = await response.json()
     if (isRecord(body) && typeof body['detail'] === 'string' && body['detail'].trim() !== '') {
@@ -198,7 +179,7 @@ const readErrorDetail = async (response: Response): Promise<string> => {
   } catch {
     // Fall through when the body is not ProblemDetails JSON.
   }
-  return `Workflows returned ${response.status}`
+  return `${service} returned ${response.status}`
 }
 
 export const parseWorkflowList = (value: unknown): readonly WorkflowSummary[] => {

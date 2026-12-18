@@ -73,8 +73,8 @@ public static class ClaimTrackedWorkItemHandler
         );
 
         var runId = Guid.NewGuid();
-        // CreateRun first; DeliverClaimedWork waits for the run row so handoff cannot
-        // race ahead of run birth when cascades flush out of order.
+        // Both ClaimTrackedWorkItem and CreateRun cascade DeliverClaimedWork; whichever event
+        // commits second sees both projections and delivers the handoff regardless of order.
         var cascades = new OutgoingMessages
         {
             new CreateRunApi.Command
@@ -96,6 +96,7 @@ public static class ClaimTrackedWorkItemHandler
             new TrackedWorkItemClaimed
             {
                 WorkerId = command.WorkerId,
+                RunId = runId,
                 Actor = actor,
                 Reason = command.Reason,
             },

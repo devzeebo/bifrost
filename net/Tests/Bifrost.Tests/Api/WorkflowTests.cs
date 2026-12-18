@@ -1419,7 +1419,7 @@ public partial class WorkflowTests
     }
 
     [Fact]
-    public async Task create_seeds_work_item_input_when_nodes_empty()
+    public async Task create_seeds_work_item_input_and_output_when_nodes_empty()
     {
         var client = _factory.CreateClient();
         var workflowId = Guid.NewGuid();
@@ -1441,10 +1441,11 @@ public partial class WorkflowTests
         var got = await Query<GetWorkflowApi.Response>(client, $"/get-workflow/{workflowId}");
         got.ShouldNotBeNull();
         got.Name.ShouldBe("empty");
-        got.Nodes.Count.ShouldBe(1);
-        got.Nodes[0].Definition!.Style.ShouldBe(DefinitionStyle.WorkItemInput);
+        got.Nodes.Select(n => n.Definition!.Style).ShouldBe([DefinitionStyle.WorkItemInput, DefinitionStyle.Output]);
         got.Nodes[0].Inputs.ShouldBeEmpty();
         got.Nodes[0].Outputs.Count.ShouldBe(1);
+        got.Nodes[1].Inputs.Count.ShouldBe(1);
+        got.Nodes[1].Outputs.ShouldBeEmpty();
         got.Connections.ShouldBeEmpty();
     }
 

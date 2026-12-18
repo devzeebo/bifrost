@@ -27,7 +27,7 @@ public static class WorkflowGraphValidation
         connections ??= [];
         if (nodes.Count == 0)
         {
-            nodes = [WorkItemInputDefaults.CreateNode()];
+            nodes = [WorkItemInputDefaults.CreateNode(), WorkflowOutputDefaults.CreateNode()];
         }
 
         var nodeIds = new HashSet<Guid>();
@@ -36,6 +36,7 @@ public static class WorkflowGraphValidation
         var inputPorts = new Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)>();
         var normalizedNodes = new List<WorkflowNode>(nodes.Count);
         var workItemInputCount = 0;
+        var workflowOutputCount = 0;
 
         foreach (var node in nodes)
         {
@@ -92,6 +93,15 @@ public static class WorkflowGraphValidation
                 (normalizedInputs, normalizedOutputs) = NormalizeWorkItemInputPorts(
                     node,
                     outputPorts,
+                    portIds
+                );
+            }
+            else if (style.Value == DefinitionStyle.Output)
+            {
+                workflowOutputCount++;
+                (normalizedInputs, normalizedOutputs) = NormalizeWorkflowOutputPorts(
+                    node,
+                    inputPorts,
                     portIds
                 );
             }
@@ -163,6 +173,20 @@ public static class WorkflowGraphValidation
                 "Workflow must include exactly one work-item-input node."
             );
         }
+
+        if (workflowOutputCount > 1)
+        {
+            throw new CommandValidationException(
+                "Workflow may include at most one output node."
+            );
+        }
+
+        normalizedNodes = InheritWorkflowOutputSchemas(
+            normalizedNodes,
+            connections,
+            inputPorts,
+            outputPorts
+        );
 
         var retryNodeIds = normalizedNodes
             .Where(InlineNodeDefaults.IsRetry)
@@ -249,6 +273,87 @@ public static class WorkflowGraphValidation
         return ([], [cloned]);
     }
 
+    static (IReadOnlyList<WorkflowPort> Inputs, IReadOnlyList<WorkflowPort> Outputs) NormalizeWorkflowOutputPorts(
+        WorkflowNode node,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> inputPorts,
+        HashSet<Guid> portIds
+    )
+    {
+        if (node.Outputs is { Count: > 0 })
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' is an output and cannot have output ports."
+            );
+        }
+
+        if (node.Inputs is not { Count: 1 })
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' is an output and must have exactly one input port."
+            );
+        }
+
+        var port = node.Inputs[0];
+        if (string.IsNullOrWhiteSpace(port.Name))
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' has a port with an empty name."
+            );
+        }
+
+        if (!portIds.Add(port.Id))
+        {
+            throw new CommandValidationException($"Duplicate port id '{port.Id}' in workflow.");
+        }
+
+        var cloned = port with
+        {
+            Name = port.Name.Trim(),
+            Schema = WorkflowOutputDefaults.DefaultSchema,
+        };
+        inputPorts[cloned.Id] = (node, cloned);
+        return ([cloned], []);
+    }
+
+    static List<WorkflowNode> InheritWorkflowOutputSchemas(
+        List<WorkflowNode> nodes,
+        IReadOnlyList<WorkflowConnection> connections,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> inputPorts,
+        Dictionary<Guid, (WorkflowNode Node, WorkflowPort Port)> outputPorts
+    )
+    {
+        var result = new List<WorkflowNode>(nodes.Count);
+        foreach (var node in nodes)
+        {
+            if (!WorkflowOutputDefaults.IsWorkflowOutput(node))
+            {
+                result.Add(node);
+                continue;
+            }
+
+            var inputs = node.Inputs
+                .Select(port =>
+                {
+                    var feeder = connections.FirstOrDefault(c => c.InputPortId == port.Id);
+                    var schema =
+                        feeder is not null && outputPorts.TryGetValue(feeder.OutputPortId, out var upstream)
+                            ? upstream.Port.Schema
+                            : WorkflowOutputDefaults.DefaultSchema;
+                    return port with { Schema = schema };
+                })
+                .ToList();
+            var updated = node with { Inputs = inputs };
+            foreach (var port in inputs)
+            {
+                inputPorts[port.Id] = (updated, port);
+            }
+
+            result.Add(updated);
+        }
+
+        return result;
+    }
+
     static JsonNode? NormalizeDefinitionSpec(
         WorkflowNode node,
         DefinitionStyle style,
@@ -258,6 +363,18 @@ public static class WorkflowGraphValidation
         if (style.Value == DefinitionStyle.WorkItemInput)
         {
             return NormalizeWorkItemInputSpec(node, spec);
+        }
+
+        if (style.Value == DefinitionStyle.Output)
+        {
+            if (spec is not null && spec.GetValueKind() != JsonValueKind.Null)
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' output definition must not have a spec."
+                );
+            }
+
+            return null;
         }
 
         if (style.Value == DefinitionStyle.Harness)

@@ -117,6 +117,19 @@ const toModelInput = (line: TranscriptLine): ResponseInputItem => {
   return item;
 };
 
+/** Sent after the transcript on every tool-enabled turn; never recorded, so it does not pile up. */
+const turnBudgetNote = (turn: number, maxTurns: number): ResponseInputItem => {
+  const current = turn + 1;
+  const remaining = maxTurns - current;
+  return {
+    role: "developer",
+    content:
+      remaining === 0
+        ? `Turn budget: turn ${current} of ${maxTurns}. This is your final turn: tools are disabled, so reply with your final answer now.`
+        : `Turn budget: turn ${current} of ${maxTurns}; ${remaining} ${remaining === 1 ? "turn remains" : "turns remain"} after this one. The final turn has no tools and can only be used for your final answer, so finish your tool work before then.`,
+  };
+};
+
 const toolOutputLine = (call: ResponseFunctionToolCall, output: string): TranscriptLine => ({
   type: "function_call_output",
   call_id: call.call_id,
@@ -170,10 +183,12 @@ export const createHarness = ({
       let response;
       try {
         const modelInput = record.snapshot().map(toModelInput);
+        const budgeted = functionTools.length > 0;
+        const finalTurn = turn === maxTurns - 1;
         response = await client.createResponse({
           model,
-          input: modelInput,
-          tools: functionTools,
+          input: budgeted ? [...modelInput, turnBudgetNote(turn, maxTurns)] : modelInput,
+          tools: budgeted && finalTurn ? [] : functionTools,
           store: false,
           sessionId: resolvedSessionId,
           ...(instructions === undefined ? {} : { instructions }),

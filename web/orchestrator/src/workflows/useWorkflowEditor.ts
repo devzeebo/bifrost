@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  type DrawingApi,
   WorkflowConflictError,
   WorkflowNotFoundError,
   WorkflowValidationError,
-  createWorkflow,
-  getWorkflow,
-  saveWorkflow,
+  workflowApi,
 } from './api'
 import { emptyDrawing, isDrawingDirty, snapshotDrawing } from './drawing'
 import { highlightFromRefusal } from './refusalHighlight'
@@ -44,6 +43,8 @@ export const useWorkflowEditor = (
   mode: EditorMode,
   /** Where a new workflow is committed; required to create one (there is no default). */
   createSource: WorkflowSourceInput | null = null,
+  api: DrawingApi = workflowApi,
+  empty: (id: string) => WorkflowDrawing = emptyDrawing,
 ): { readonly state: LoadState } & EditorControls => {
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [baseline, setBaseline] = useState<string | null>(null)
@@ -51,7 +52,7 @@ export const useWorkflowEditor = (
   const loadExisting = useCallback(async () => {
     setState({ status: 'loading' })
     try {
-      const detail = await getWorkflow(workflowId, 'head')
+      const detail = await api.get(workflowId, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,
@@ -81,11 +82,11 @@ export const useWorkflowEditor = (
         message: error instanceof Error ? error.message : 'Could not load workflow',
       })
     }
-  }, [workflowId])
+  }, [api, workflowId])
 
   useEffect(() => {
     if (mode === 'new') {
-      const drawing = emptyDrawing(workflowId)
+      const drawing = empty(workflowId)
       const snap = snapshotDrawing(drawing)
       setBaseline(snap)
       setState({
@@ -102,7 +103,7 @@ export const useWorkflowEditor = (
       return
     }
     void loadExisting()
-  }, [loadExisting, mode, workflowId])
+  }, [empty, loadExisting, mode, workflowId])
 
   const withReady = (mutate: (ready: Extract<LoadState, { status: 'ready' }>) => LoadState) => {
     setState((current) => {
@@ -146,7 +147,7 @@ export const useWorkflowEditor = (
           setState({ ...ready, saving: false, saveError: 'Choose a repository and branch first.' })
           return false
         }
-        await createWorkflow(ready.drawing, createSource)
+        await api.create(ready.drawing, createSource)
         exists = true
         setState({
           ...ready,
@@ -156,13 +157,13 @@ export const useWorkflowEditor = (
           refusal: null,
         })
       } else {
-        await saveWorkflow({
+        await api.save({
           drawing: ready.drawing,
           expectedVersion: ready.version ?? 0,
           overwrite,
         })
       }
-      const detail = await getWorkflow(ready.drawing.id, 'head')
+      const detail = await api.get(ready.drawing.id, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,
@@ -220,7 +221,7 @@ export const useWorkflowEditor = (
     const ready = state
     setState({ ...ready, saving: true, saveError: null })
     try {
-      const detail = await getWorkflow(workflowId, 'head')
+      const detail = await api.get(workflowId, 'head')
       const drawing: WorkflowDrawing = {
         id: detail.id,
         name: detail.name,

@@ -7,8 +7,10 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
+  isExecuteWorkflowNode,
   isGateNode,
   isRetryNode,
+  isWorkflowOutputNode,
   isWorkItemInputNode,
   RETRY_RETRY_PORT,
 } from "../../workflows/drawing";
@@ -504,8 +506,10 @@ export const WorkflowCanvas = ({
           const entry = isWorkItemInputNode(node);
           const gate = isGateNode(node);
           const retry = isRetryNode(node);
+          const exit = isWorkflowOutputNode(node);
+          const execute = isExecuteWorkflowNode(node);
           const face = nodeFaces?.get(node.id) ?? "idle";
-          const chrome = nodeChrome({ entry, gate, retry, hot, selected, face });
+          const chrome = nodeChrome({ entry, exit, execute, gate, retry, hot, selected, face });
           return (
             <div
               key={node.id}
@@ -515,6 +519,8 @@ export const WorkflowCanvas = ({
               data-work-item-input={entry ? "true" : undefined}
               data-workflow-gate={gate ? "true" : undefined}
               data-workflow-retry={retry ? "true" : undefined}
+              data-workflow-output={exit ? "true" : undefined}
+              data-execute-workflow={execute ? "true" : undefined}
               data-execution-face={face !== "idle" ? face : undefined}
               onPointerDown={(event) => onNodePointerDown(event, node)}
               onKeyDown={(event) => onNodeKeyDown(event, node)}
@@ -536,6 +542,7 @@ export const WorkflowCanvas = ({
                 <span className="flex items-center gap-2">
                   {gate ? <GateMark /> : null}
                   {retry ? <RetryMark /> : null}
+                  {execute ? <ExecuteMark /> : null}
                   {face === "running" ? <RunningMark /> : null}
                   {face === "succeeded" ? <SucceededMark /> : null}
                   <span className={gate || retry ? "tracking-[0.06em] uppercase" : ""}>
@@ -590,6 +597,10 @@ export const WorkflowCanvas = ({
               >
                 {entry
                   ? "work item input"
+                  : exit
+                    ? "workflow output"
+                  : execute
+                    ? "execute workflow"
                   : gate
                     ? "waits · then branches"
                     : retry
@@ -712,6 +723,8 @@ const buildPortCenters = (nodes: readonly WorkflowNode[]) => {
 
 const nodeChrome = ({
   entry,
+  exit,
+  execute,
   gate,
   retry,
   hot,
@@ -719,6 +732,8 @@ const nodeChrome = ({
   face,
 }: {
   readonly entry: boolean;
+  readonly exit: boolean;
+  readonly execute: boolean;
   readonly gate: boolean;
   readonly retry: boolean;
   readonly hot: boolean;
@@ -759,10 +774,18 @@ const nodeChrome = ({
       footer: "text-rework-dim",
     };
   }
-  if (entry) {
+  if (entry || exit) {
     return {
       shell: `bg-ink border-dashed ${focusBorder ?? "border-signal-dim"}`,
       header: "border-signal-dim bg-signal/10 tracking-[0.08em] uppercase",
+      footer: "text-muted",
+    };
+  }
+  if (execute) {
+    return {
+      // Double rule marks a node that hands off to a whole workflow.
+      shell: `bg-surface border-double border-[3px] ${focusBorder ?? "border-signal-dim"}`,
+      header: face === "running" ? "border-signal/40 bg-signal/10" : "border-signal-dim/60",
       footer: "text-muted",
     };
   }
@@ -810,6 +833,17 @@ const GateMark = () => (
   >
     <path d="M3 2v12M13 2v12M3 4h10M3 12h10" fill="none" stroke="currentColor" strokeWidth="1.5" />
     <path d="M6 6h4v4H6z" fill="currentColor" opacity="0.35" />
+  </svg>
+);
+
+const ExecuteMark = () => (
+  <svg
+    aria-hidden
+    viewBox="0 0 16 16"
+    className="h-3.5 w-3.5 shrink-0 text-signal-dim"
+  >
+    <rect x="2" y="3" width="8" height="10" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M8 8h6M11.5 5.5 14 8l-2.5 2.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
   </svg>
 );
 

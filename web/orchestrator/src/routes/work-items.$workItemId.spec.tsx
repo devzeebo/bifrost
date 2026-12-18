@@ -78,6 +78,33 @@ describe('work item detail route', () => {
       the_work_item_body_is_visible,
     },
   })
+
+  test('delegate root shows steps, routing reasons, and sub work item links', {
+    given: {
+      a_delegate_root_running_its_second_step,
+    },
+    when: {
+      the_detail_page_opens,
+    },
+    then: {
+      the_delegate_steps_are_visible,
+      the_routing_reason_is_visible,
+      the_sub_work_items_are_linked,
+    },
+  })
+
+  test('delegate root step list filters by the selected node', {
+    given: {
+      a_delegate_root_running_its_second_step,
+    },
+    when: {
+      the_detail_page_opens,
+      the_review_node_is_selected,
+    },
+    then: {
+      only_review_steps_are_listed,
+    },
+  })
 })
 
 const childWorkItemId = '33333333-3333-3333-3333-333333333333'
@@ -204,6 +231,73 @@ function an_attached_workflow_root_with_node_execution(this: Context) {
       outcomeReason: null,
     },
   ]
+}
+
+const reviewSubWorkItemId = '77777777-7777-7777-7777-777777777777'
+const fixSubWorkItemId = '88888888-8888-8888-8888-888888888888'
+
+function a_delegate_root_running_its_second_step(this: Context) {
+  this.item = { id: workItemId, status: 'executing', holderId: null }
+  this.runs = []
+  this.ledgerData = { pr: 1 }
+  const port = (id: string, name: string) => ({ id, name, schema: 'unknown' })
+  this.ledgerMetadata = {
+    delegateWorkflowId: workflowId,
+    delegateWorkflowSnapshot: {
+      id: workflowId,
+      name: 'review loop',
+      version: 1,
+      nodes: [
+        {
+          id: 'entry',
+          name: 'Work item',
+          position: { x: 40, y: 40 },
+          inputs: [],
+          outputs: [port('entry-out', 'work item')],
+          definition: { style: 'work-item-input', spec: { inputSchema: 'unknown' } },
+        },
+        {
+          id: 'review',
+          name: 'Review',
+          position: { x: 280, y: 40 },
+          inputs: [port('review-in', 'in'), port('review-in2', 'in2')],
+          outputs: [port('review-out', 'out')],
+          definition: { style: 'execute-workflow', spec: { workflowId: 'wf-review' } },
+        },
+        {
+          id: 'fix',
+          name: 'Fix',
+          position: { x: 520, y: 40 },
+          inputs: [port('fix-in', 'in')],
+          outputs: [port('fix-out', 'out')],
+          definition: { style: 'execute-workflow', spec: { workflowId: 'wf-fix' } },
+        },
+      ],
+      connections: [
+        { id: 'c1', outputPortId: 'entry-out', inputPortId: 'review-in' },
+        { id: 'c2', outputPortId: 'review-out', inputPortId: 'fix-in' },
+        { id: 'c3', outputPortId: 'fix-out', inputPortId: 'review-in2' },
+      ],
+    },
+    delegateExecutionState: {
+      currentNodeId: 'review',
+      activeNodeId: 'fix',
+      activeSubWorkItemId: fixSubWorkItemId,
+      activeWorkItem: { data: { notes: 'tighten tests' } },
+      activeDecision: { workflow: 'wf-fix', reasoning: 'The reviewer requested changes.' },
+      steps: [
+        {
+          index: 0,
+          nodeId: 'review',
+          nodeName: 'Review',
+          workflowId: 'wf-review',
+          subWorkItemId: reviewSubWorkItemId,
+          input: { data: { pr: 1 } },
+          output: { data: { approved: false } },
+        },
+      ],
+    },
+  }
 }
 
 async function the_detail_page_opens(this: Context) {
@@ -379,6 +473,42 @@ async function the_work_item_node_is_selected() {
 async function the_work_item_body_is_visible() {
   expect(await screen.findByText('Work item body')).toBeInTheDocument()
   expect(screen.getByText(/"title": "fix login"/)).toBeInTheDocument()
+}
+
+async function the_delegate_steps_are_visible() {
+  expect(await screen.findByText('Delegate workflow execution')).toBeInTheDocument()
+  expect(document.querySelectorAll('[data-delegate-step]')).toHaveLength(2)
+  expect(screen.getByText('completed')).toBeInTheDocument()
+  expect(screen.getByText('running')).toBeInTheDocument()
+}
+
+async function the_routing_reason_is_visible() {
+  expect(await screen.findByText('The reviewer requested changes.')).toBeInTheDocument()
+}
+
+async function the_sub_work_items_are_linked() {
+  await screen.findByText('Delegate workflow execution')
+  const hrefs = Array.from(document.querySelectorAll('[data-delegate-step] a')).map((link) =>
+    link.getAttribute('href'),
+  )
+  expect(hrefs).toEqual([
+    `/work-items/${reviewSubWorkItemId}`,
+    `/work-items/${fixSubWorkItemId}`,
+  ])
+}
+
+async function the_review_node_is_selected() {
+  await screen.findByText('Delegate workflow execution')
+  const node = document.querySelector('[data-workflow-node="review"]')
+  expect(node).not.toBeNull()
+  fireEvent.pointerDown(node!)
+}
+
+async function only_review_steps_are_listed() {
+  await vi.waitFor(() => {
+    expect(document.querySelectorAll('[data-delegate-step]')).toHaveLength(1)
+  })
+  expect(screen.getByRole('button', { name: 'Show all steps' })).toBeInTheDocument()
 }
 
 const jsonResponse = (body: unknown): Response =>

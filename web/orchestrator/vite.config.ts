@@ -25,6 +25,7 @@ const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
     path.startsWith('/node_modules/') ||
     path.startsWith('/work-items') ||
     path.startsWith('/workflows') ||
+    path.startsWith('/delegate-workflows') ||
     path.startsWith('/projects') ||
     path.startsWith('/secrets') ||
     path.startsWith('/skills') ||
@@ -111,6 +112,23 @@ export default defineConfig({
       ),
       ...pathsTo(
         [
+          '/create-attached-delegate-work-item',
+          '/start-attached-delegate-workflow',
+          '/cancel-attached-delegate-workflow-root',
+          '/create-delegate-workflow',
+          '/save-delegate-workflow',
+          '/delete-delegate-workflow',
+          '/get-delegate-workflow',
+          '/list-delegate-workflows',
+          '/list-delegate-workflow-versions',
+          '/publish-delegate-workflow-version',
+          '/sync-delegate-workflow',
+          '/set-delegate-workflow-source',
+        ],
+        8086,
+      ),
+      ...pathsTo(
+        [
           '/create-project',
           '/rename-project',
           '/change-project-description',
@@ -140,25 +158,6 @@ export default defineConfig({
         ],
         8085,
       ),
-      // Quota needs an auth header inject; keep it explicit on orchestrator.
-      '/get-virtual-key-quota': proxyTo(8081, {
-        configure: (proxy) => {
-          const server = proxy as unknown as {
-            on: (
-              event: 'proxyReq',
-              listener: (proxyReq: { setHeader: (name: string, value: string) => void }) => void,
-            ) => void
-          }
-          server.on('proxyReq', (proxyReq) => {
-            const env = (globalThis as { process?: { env?: Record<string, string | undefined> } })
-              .process?.env
-            const token = env?.BIFROST_QUOTA_ACCESS_TOKEN
-            if (token !== undefined && token.length > 0) {
-              proxyReq.setHeader('Authorization', `Bearer ${token}`)
-            }
-          })
-        },
-      }),
       // Everything else that looks like an API goes to orchestrator (incl. WS log streams).
       '^/': proxyTo(8081, { bypass: bypassSpa, ws: true }),
     },

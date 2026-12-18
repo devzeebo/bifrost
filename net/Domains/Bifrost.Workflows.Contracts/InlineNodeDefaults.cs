@@ -24,7 +24,9 @@ public static class InlineNodeDefaults
     public static bool IsInline(WorkflowNode node) => IsRetry(node) || IsGate(node);
 
     public static bool IsWorkerScheduled(WorkflowNode node) =>
-        !WorkItemInputDefaults.IsWorkItemInput(node) && !IsInline(node);
+        !WorkItemInputDefaults.IsWorkItemInput(node)
+        && !WorkflowOutputDefaults.IsWorkflowOutput(node)
+        && !IsInline(node);
 
     public static int ReadMaxRetries(WorkflowNode node)
     {

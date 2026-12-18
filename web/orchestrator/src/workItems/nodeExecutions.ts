@@ -170,8 +170,9 @@ export const readWorkflowSnapshot = (
 
 export const readWorkflowSnapshotGraph = (
   metadata: Readonly<Record<string, unknown>>,
-): WorkflowSnapshotGraph | null => {
-  const raw = metadata[WORK_ITEM_METADATA_WORKFLOW_SNAPSHOT_KEY]
+): WorkflowSnapshotGraph | null => parseSnapshotGraph(metadata[WORK_ITEM_METADATA_WORKFLOW_SNAPSHOT_KEY])
+
+export const parseSnapshotGraph = (raw: unknown): WorkflowSnapshotGraph | null => {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return null
   }

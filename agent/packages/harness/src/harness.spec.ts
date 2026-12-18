@@ -202,6 +202,33 @@ describe("createHarness", () => {
     },
   });
 
+  test("tells the model its turn budget on every tool turn", {
+    given: {
+      a_model_that_always_calls_a_tool,
+      a_three_turn_limit,
+    },
+    when: {
+      the_prompt_is_run,
+    },
+    then: {
+      each_request_ends_with_the_turn_budget,
+      the_turn_budget_is_not_recorded,
+    },
+  });
+
+  test("removes tools on the final turn", {
+    given: {
+      a_model_that_always_calls_a_tool,
+      a_three_turn_limit,
+    },
+    when: {
+      the_prompt_is_run,
+    },
+    then: {
+      only_the_final_request_has_no_tools,
+    },
+  });
+
   test("fails when the response does not complete", {
     given: {
       an_incomplete_response,
@@ -490,6 +517,10 @@ function a_model_that_always_calls_a_tool(this: Context) {
   this.prompt = "Loop";
 }
 
+function a_three_turn_limit(this: Context) {
+  this.maxTurns = 3;
+}
+
 function an_incomplete_response(this: Context) {
   scripted.call(this, [{ status: "incomplete", outputText: "", output: [] }]);
   this.tools = [];
@@ -609,7 +640,7 @@ function the_file_was_written_before_the_next_turn(this: Context) {
     throw new Error("expected a second model call");
   }
   expect(parseJsonl(this.persistedBeforeSecondTurn)).toEqual(
-    JSON.parse(JSON.stringify(second.input)) as unknown,
+    JSON.parse(JSON.stringify(second.input.slice(0, -1))) as unknown,
   );
 }
 
@@ -700,7 +731,7 @@ async function the_metrics_file_sums_each_response_once(this: Context) {
 }
 
 function the_follow_up_request_omits_usage(this: Context) {
-  expect(this.requests[1]?.input).toEqual([
+  expect(this.requests[1]?.input.slice(0, -1)).toEqual([
     { role: "user", content: "Both" },
     functionCall("one", "call_one"),
     functionCall("two", "call_two"),
@@ -740,7 +771,7 @@ function the_transcript_keeps_both_call_ids(this: Context) {
 
 function the_model_received_the_tool_error(this: Context) {
   const followUp = this.requests[1];
-  expect(followUp?.input.at(-1)).toEqual({
+  expect(followUp?.input.at(-2)).toEqual({
     type: "function_call_output",
     call_id: "call_err",
     output: "Error: boom",
@@ -749,7 +780,7 @@ function the_model_received_the_tool_error(this: Context) {
 
 function the_model_received_the_invalid_json_error(this: Context) {
   const followUp = this.requests[1];
-  expect(followUp?.input.at(-1)).toEqual({
+  expect(followUp?.input.at(-2)).toEqual({
     type: "function_call_output",
     call_id: "call_bad",
     output: "Error: Tool arguments were not valid JSON",
@@ -768,6 +799,37 @@ function the_model_received_the_unknown_tool_error(this: Context) {
 function the_run_stops_at_the_turn_limit(this: Context) {
   expect(this.requests).toHaveLength(8);
   expect(this.result.status).toBe("max_turns");
+}
+
+function each_request_ends_with_the_turn_budget(this: Context) {
+  expect(this.requests.map((request) => request.input.at(-1))).toEqual([
+    {
+      role: "developer",
+      content:
+        "Turn budget: turn 1 of 3; 2 turns remain after this one. The final turn has no tools and can only be used for your final answer, so finish your tool work before then.",
+    },
+    {
+      role: "developer",
+      content:
+        "Turn budget: turn 2 of 3; 1 turn remains after this one. The final turn has no tools and can only be used for your final answer, so finish your tool work before then.",
+    },
+    {
+      role: "developer",
+      content:
+        "Turn budget: turn 3 of 3. This is your final turn: tools are disabled, so reply with your final answer now.",
+    },
+  ]);
+}
+
+function the_turn_budget_is_not_recorded(this: Context) {
+  const roles = this.result.transcript
+    .snapshot()
+    .map((line) => ("role" in line ? line.role : undefined));
+  expect(roles).not.toContain("developer");
+}
+
+function only_the_final_request_has_no_tools(this: Context) {
+  expect(this.requests.map((request) => request.tools.length)).toEqual([1, 1, 0]);
 }
 
 function the_run_fails_before_recording_model_output(this: Context) {

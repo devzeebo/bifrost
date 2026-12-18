@@ -6,9 +6,26 @@ import type {
   WorkflowPort,
 } from './types'
 
+/** Graph edits an editor applies; delegate workflows swap in their own spare-port and inheritance rules. */
+export type DrawingOperations = {
+  readonly upsertNode: (drawing: WorkflowDrawing, node: WorkflowNode) => WorkflowDrawing
+  readonly removeNode: (drawing: WorkflowDrawing, nodeId: string) => WorkflowDrawing
+  readonly removePort: (drawing: WorkflowDrawing, nodeId: string, portId: string) => WorkflowDrawing
+  readonly addConnection: (
+    drawing: WorkflowDrawing,
+    outputPortId: string,
+    inputPortId: string,
+  ) => WorkflowDrawing
+  readonly removeConnection: (drawing: WorkflowDrawing, connectionId: string) => WorkflowDrawing
+}
+
 export const WORK_ITEM_INPUT_STYLE = 'work-item-input'
 export const GATE_STYLE = 'gate'
 export const RETRY_STYLE = 'retry'
+export const WORKFLOW_OUTPUT_STYLE = 'output'
+export const EXECUTE_WORKFLOW_STYLE = 'execute-workflow'
+
+export const WORKFLOW_OUTPUT_PORT = 'output'
 
 /** Fixed TypeScript type on the work-item-input output port. */
 export const WORK_ITEM_OUTPUT_SCHEMA = 'object'
@@ -49,6 +66,64 @@ export const isRetryNode = (node: WorkflowNode): boolean => node.definition?.sty
 
 export const isInlineNode = (node: WorkflowNode): boolean => isGateNode(node) || isRetryNode(node)
 
+export const isWorkflowOutputNode = (node: WorkflowNode): boolean =>
+  node.definition?.style === WORKFLOW_OUTPUT_STYLE
+
+export const isExecuteWorkflowNode = (node: WorkflowNode): boolean =>
+  node.definition?.style === EXECUTE_WORKFLOW_STYLE
+
+/** Nodes the author cannot delete or reshape: the work item entry and the workflow output. */
+export const isStaticNode = (node: WorkflowNode): boolean =>
+  isWorkItemInputNode(node) || isWorkflowOutputNode(node)
+
+/** The static exit node; its single input port inherits the type of whatever feeds it. */
+export const createWorkflowOutputNode = (input?: {
+  readonly id?: string
+  readonly inputPortId?: string
+  readonly x?: number
+  readonly y?: number
+}): WorkflowNode => ({
+  id: input?.id ?? crypto.randomUUID(),
+  name: 'Output',
+  position: { x: input?.x ?? 640, y: input?.y ?? 40 },
+  inputs: [blankPort(input?.inputPortId ?? crypto.randomUUID(), WORKFLOW_OUTPUT_PORT)],
+  outputs: [],
+  definition: { style: WORKFLOW_OUTPUT_STYLE, spec: null },
+})
+
+/**
+ * Sets every output-node input port to the schema of the output port feeding it (`unknown` when
+ * unconnected), mirroring the server so the panel shows the inherited type before saving.
+ */
+export const syncInheritedPortSchemas = (drawing: WorkflowDrawing): WorkflowDrawing => {
+  const outputSchemas = new Map<string, string>()
+  for (const node of drawing.nodes) {
+    for (const port of node.outputs) {
+      outputSchemas.set(port.id, port.schema)
+    }
+  }
+  const feeders = new Map(
+    drawing.connections.map((connection) => [connection.inputPortId, connection.outputPortId]),
+  )
+  let changed = false
+  const nodes = drawing.nodes.map((node) => {
+    if (!isWorkflowOutputNode(node)) {
+      return node
+    }
+    const inputs = node.inputs.map((port) => {
+      const feeder = feeders.get(port.id)
+      const schema = (feeder !== undefined ? outputSchemas.get(feeder) : undefined) ?? 'unknown'
+      return schema === port.schema ? port : { ...port, schema }
+    })
+    if (inputs.every((port, index) => port === node.inputs[index])) {
+      return node
+    }
+    changed = true
+    return { ...node, inputs }
+  })
+  return changed ? { ...drawing, nodes } : drawing
+}
+
 export const createWorkItemInputNode = (input?: {
   readonly id?: string
   readonly outputPortId?: string
@@ -76,7 +151,7 @@ export const createWorkItemInputNode = (input?: {
 export const emptyDrawing = (id: string, name = 'Untitled workflow'): WorkflowDrawing => ({
   id,
   name,
-  nodes: [createWorkItemInputNode()],
+  nodes: [createWorkItemInputNode(), createWorkflowOutputNode()],
   connections: [],
 })
 
@@ -148,14 +223,14 @@ export const upsertNode = (
 
 export const removeNode = (drawing: WorkflowDrawing, nodeId: string): WorkflowDrawing => {
   const node = drawing.nodes.find((candidate) => candidate.id === nodeId)
-  if (!node || isWorkItemInputNode(node)) {
+  if (!node || isStaticNode(node)) {
     return drawing
   }
   const removedPorts = new Set([
     ...node.inputs.map((port) => port.id),
     ...node.outputs.map((port) => port.id),
   ])
-  return {
+  return syncInheritedPortSchemas({
     ...drawing,
     nodes: drawing.nodes.filter((candidate) => candidate.id !== nodeId),
     connections: drawing.connections.filter(
@@ -163,7 +238,7 @@ export const removeNode = (drawing: WorkflowDrawing, nodeId: string): WorkflowDr
         !removedPorts.has(connection.inputPortId) &&
         !removedPorts.has(connection.outputPortId),
     ),
-  }
+  })
 }
 
 export const removePort = (
@@ -172,7 +247,7 @@ export const removePort = (
   portId: string,
 ): WorkflowDrawing => {
   const node = drawing.nodes.find((candidate) => candidate.id === nodeId)
-  if (!node || isWorkItemInputNode(node)) {
+  if (!node || isStaticNode(node)) {
     return drawing
   }
   const nextNode: WorkflowNode = {
@@ -183,12 +258,14 @@ export const removePort = (
   if (nextNode.inputs.length === node.inputs.length && nextNode.outputs.length === node.outputs.length) {
     return drawing
   }
-  return ensureGateSpareInputs({
-    ...upsertNode(drawing, nextNode),
-    connections: drawing.connections.filter(
-      (connection) => connection.inputPortId !== portId && connection.outputPortId !== portId,
-    ),
-  })
+  return syncInheritedPortSchemas(
+    ensureGateSpareInputs({
+      ...upsertNode(drawing, nextNode),
+      connections: drawing.connections.filter(
+        (connection) => connection.inputPortId !== portId && connection.outputPortId !== portId,
+      ),
+    }),
+  )
 }
 
 export const moveNode = (
@@ -245,16 +322,17 @@ export const addConnection = (
       connection,
     ],
   }
-  return ensureGateSpareInputs(withConnection)
+  return syncInheritedPortSchemas(ensureGateSpareInputs(withConnection))
 }
 
 export const removeConnection = (
   drawing: WorkflowDrawing,
   connectionId: string,
-): WorkflowDrawing => ({
-  ...drawing,
-  connections: drawing.connections.filter((connection) => connection.id !== connectionId),
-})
+): WorkflowDrawing =>
+  syncInheritedPortSchemas({
+    ...drawing,
+    connections: drawing.connections.filter((connection) => connection.id !== connectionId),
+  })
 
 export const findPortOwner = (
   drawing: WorkflowDrawing,

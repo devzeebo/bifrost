@@ -614,18 +614,15 @@ public class SkillsChatTests
 
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "capability does what the ask requires",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "capability does what the ask requires",
+                    new LineUsage
                     {
                         InputTokens = 1,
                         OutputTokens = 1,
                         TotalTokens = 2,
-                    },
-                }
+                    }
+                )
             );
 
         var suite = await PostJson<RunCapabilitySuiteApi.Response>(

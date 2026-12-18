@@ -43,19 +43,16 @@ public class SkillsEvalRunTests
         // Default authored script looks for the criterion wording in the transcript.
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "capability does what the ask requires",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "capability does what the ask requires",
+                    new LineUsage
                     {
                         InputTokens = 10,
                         OutputTokens = 8,
                         TotalTokens = 18,
                         Cost = 0.02,
-                    },
-                }
+                    }
+                )
             );
 
         var response = await PostJson<RunCapabilityEvalApi.Response>(
@@ -98,19 +95,16 @@ public class SkillsEvalRunTests
 
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "unrelated answer with no criterion wording",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "unrelated answer with no criterion wording",
+                    new LineUsage
                     {
                         InputTokens = 2,
                         OutputTokens = 2,
                         TotalTokens = 4,
                         Cost = 0.01,
-                    },
-                }
+                    }
+                )
             );
 
         var response = await PostJson<RunCapabilityEvalApi.Response>(
@@ -194,19 +188,16 @@ public class SkillsEvalRunTests
 
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "answer",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "answer",
+                    new LineUsage
                     {
                         InputTokens = 1,
                         OutputTokens = 1,
                         TotalTokens = 2,
                         Cost = 0.01,
-                    },
-                }
+                    }
+                )
             );
 
         var response = await PostJson<RunCapabilityEvalApi.Response>(
@@ -260,19 +251,16 @@ public class SkillsEvalRunTests
 
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "capability does what the ask requires",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "capability does what the ask requires",
+                    new LineUsage
                     {
                         InputTokens = 1,
                         OutputTokens = 1,
                         TotalTokens = 2,
                         Cost = 0.01,
-                    },
-                }
+                    }
+                )
             );
 
         var response = await PostJson<RunCapabilityEvalApi.Response>(
@@ -302,19 +290,16 @@ public class SkillsEvalRunTests
 
         _factory.ModelClient.Handler = (_, _) =>
             Task.FromResult(
-                new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "second answer",
-                    Output = [],
-                    Usage = new LineUsage
+                FakeModelClient.Completed(
+                    "second answer",
+                    new LineUsage
                     {
                         InputTokens = 2,
                         OutputTokens = 2,
                         TotalTokens = 4,
                         Cost = 0.01,
-                    },
-                }
+                    }
+                )
             );
 
         var second = await PostJson<RunCapabilityEvalApi.Response>(
@@ -357,36 +342,30 @@ public class SkillsEvalRunTests
             var n = Interlocked.Increment(ref call);
             if (n == 1)
             {
-                return new ModelResponse
-                {
-                    Status = "completed",
-                    OutputText = "first",
-                    Output = [],
-                    Usage = new LineUsage
+                return FakeModelClient.Completed(
+                    "first",
+                    new LineUsage
                     {
                         InputTokens = 1,
                         OutputTokens = 1,
                         TotalTokens = 2,
                         Cost = 0.01,
-                    },
-                };
+                    }
+                );
             }
 
             startedSecond.TrySetResult();
             await gate.Task.WaitAsync(ct);
-            return new ModelResponse
-            {
-                Status = "completed",
-                OutputText = "should-not-finish",
-                Output = [],
-                Usage = new LineUsage
+            return FakeModelClient.Completed(
+                "should-not-finish",
+                new LineUsage
                 {
                     InputTokens = 1,
                     OutputTokens = 1,
                     TotalTokens = 2,
                     Cost = 0.01,
-                },
-            };
+                }
+            );
         };
 
         var started = await PostJson<RunCapabilitySuiteApi.Response>(

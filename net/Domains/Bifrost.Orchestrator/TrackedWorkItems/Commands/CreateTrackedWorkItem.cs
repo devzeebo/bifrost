@@ -45,11 +45,11 @@ public static class CreateTrackedWorkItemHandler
         var ledger = await bus.Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
             new GetWorkItemApi.Query { Id = command.Id }
         );
-        Guid? rootWorkItemId = WorkItemInputDefaults.TryReadRootWorkItemId(
-            ledger.Metadata,
-            out var parsedRoot
-        )
-            ? parsedRoot
+        Guid? rootWorkItemId =
+            WorkItemInputDefaults.TryReadRootWorkItemId(ledger.Metadata, out var parsedRoot)
+                ? parsedRoot
+            : WorkItemInputDefaults.TryReadParentWorkItemId(ledger.Metadata, out var parsedParent)
+                ? parsedParent
             : null;
 
         var actor = WorkItemLifecycleActors.ForSystem();

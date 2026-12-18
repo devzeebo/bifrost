@@ -6,9 +6,6 @@ COMPOSE=(docker compose -f "$ROOT/bifrost-server/docker-compose.yml")
 PIDS=()
 STARTED_STACK=0
 
-# Shared with the vite proxy so the usage page can call the orchestrator quota route.
-export BIFROST_QUOTA_ACCESS_TOKEN="${BIFROST_QUOTA_ACCESS_TOKEN:-local-dev-quota-token}"
-
 cleanup() {
   trap - EXIT INT TERM
   echo
@@ -151,6 +148,7 @@ Bifrost local stack is up.
   Orchestrator API http://127.0.0.1:8081
   Skills API       http://127.0.0.1:8082
   Secrets API      http://127.0.0.1:8085
+  Delegate API     http://127.0.0.1:8086
   RabbitMQ mgmt    http://127.0.0.1:15672  (bifrost / bifrost)
 
 Ctrl+C stops the frontend and the Docker stack (volumes are kept).

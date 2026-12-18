@@ -21,6 +21,7 @@ import {
   definitionForStyle,
   GATE_STYLE,
   isRetryNode,
+  isWorkflowOutputNode,
   isWorkItemInputNode,
   blankPort,
   nextUniquePortName,
@@ -42,6 +43,7 @@ import {
   prettyTypeScript,
 } from '@bifrost-ai/type-schema'
 import type { WorkflowNode, WorkflowPort } from '../../workflows/types'
+import { WorkflowOutputPanel } from './WorkflowOutputPanel'
 
 type WorkflowNodePanelProps = {
   readonly node: WorkflowNode | null
@@ -107,6 +109,10 @@ export const WorkflowNodePanel = ({
         <p className="text-sm text-muted">Select a node to edit its definition and ports.</p>
       </aside>
     )
+  }
+
+  if (isWorkflowOutputNode(node)) {
+    return <WorkflowOutputPanel node={node} disabled={disabled} onChange={onChange} />
   }
 
   const updatePort = (

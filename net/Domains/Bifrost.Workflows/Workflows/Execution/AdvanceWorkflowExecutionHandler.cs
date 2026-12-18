@@ -388,10 +388,21 @@ public static class AdvanceWorkflowExecutionHandler
         }
 
         var workerNodes = snapshot.Nodes.Where(InlineNodeDefaults.IsWorkerScheduled).ToList();
-        if (workerNodes.Count == 0 && !snapshot.Nodes.Any(InlineNodeDefaults.IsInline))
+        var outputConnected = snapshot
+            .Nodes.Where(WorkflowOutputDefaults.IsWorkflowOutput)
+            .SelectMany(n => n.Inputs)
+            .Any(p => snapshot.Connections.Any(c => c.InputPortId == p.Id));
+        if (
+            workerNodes.Count == 0
+            && !snapshot.Nodes.Any(InlineNodeDefaults.IsInline)
+            && !outputConnected
+        )
         {
             var unnamed = snapshot
-                .Nodes.Where(n => !WorkItemInputDefaults.IsWorkItemInput(n))
+                .Nodes.Where(n =>
+                    !WorkItemInputDefaults.IsWorkItemInput(n)
+                    && !WorkflowOutputDefaults.IsWorkflowOutput(n)
+                )
                 .Select(n => string.IsNullOrWhiteSpace(n.Name) ? n.Id.ToString("D") : n.Name)
                 .ToArray();
             var named =
@@ -421,6 +432,9 @@ public static class AdvanceWorkflowExecutionHandler
             return;
         }
 
+        await RecordWorkflowOutput(bus, message.RootWorkItemId, snapshot, concludedOutputs)
+            .ConfigureAwait(false);
+
         await bus.Request<SucceedExecutingTrackedWorkItemApi.Command, Unit>(
                 new SucceedExecutingTrackedWorkItemApi.Command
                 {
@@ -428,6 +442,45 @@ public static class AdvanceWorkflowExecutionHandler
                     Actor = WorkItemLifecycleActors.Orchestrator,
                     Reason = "workflow nodes concluded",
                     Expected = new JsonObject { ["status"] = TrackedWorkItemStatuses.Executing },
+                }
+            )
+            .ConfigureAwait(false);
+    }
+
+    static async Task RecordWorkflowOutput(
+        IBifrostBus bus,
+        Guid rootWorkItemId,
+        WorkflowSnapshot snapshot,
+        Dictionary<Guid, JsonNode?> concludedOutputs
+    )
+    {
+        var outputNode = snapshot.Nodes.FirstOrDefault(WorkflowOutputDefaults.IsWorkflowOutput);
+        if (outputNode is null || outputNode.Inputs.Count == 0)
+        {
+            return;
+        }
+
+        var inputPortId = outputNode.Inputs[0].Id;
+        var feeder = snapshot.Connections.FirstOrDefault(c => c.InputPortId == inputPortId);
+        if (feeder is null || !concludedOutputs.TryGetValue(feeder.OutputPortId, out var value))
+        {
+            return;
+        }
+
+        var ledger = await bus.Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
+                new GetWorkItemApi.Query { Id = rootWorkItemId }
+            )
+            .ConfigureAwait(false);
+        var metadata = ledger.Metadata.DeepClone().AsObject();
+        metadata[WorkflowOutputDefaults.MetadataWorkflowOutputKey] =
+            WorkflowOutputDefaults.Envelope(value);
+        await bus.Request<ReplaceWorkItemMetadataApi.Command, Unit>(
+                new ReplaceWorkItemMetadataApi.Command
+                {
+                    Id = rootWorkItemId,
+                    Metadata = metadata,
+                    Actor = WorkItemLifecycleActors.Orchestrator,
+                    Reason = "record workflow output",
                 }
             )
             .ConfigureAwait(false);

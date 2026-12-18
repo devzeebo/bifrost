@@ -11,6 +11,7 @@ public readonly record struct DefinitionStyle
     public const string WorkItemInput = "work-item-input";
     public const string Gate = "gate";
     public const string Retry = "retry";
+    public const string Output = "output";
 
     public string Value { get; }
 
@@ -22,10 +23,10 @@ public readonly record struct DefinitionStyle
         }
 
         var normalized = value.Trim().ToLowerInvariant();
-        if (normalized is not (Harness or Script or WorkItemInput or Gate or Retry))
+        if (normalized is not (Harness or Script or WorkItemInput or Gate or Retry or Output))
         {
             throw new ContractValidationException(
-                $"Unknown definition style '{value.Trim()}'. Expected '{Harness}', '{Script}', '{WorkItemInput}', '{Gate}', or '{Retry}'."
+                $"Unknown definition style '{value.Trim()}'. Expected '{Harness}', '{Script}', '{WorkItemInput}', '{Gate}', '{Retry}', or '{Output}'."
             );
         }
 

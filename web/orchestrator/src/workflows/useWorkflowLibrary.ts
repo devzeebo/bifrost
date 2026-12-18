@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { deleteWorkflow as deleteWorkflowRequest, listWorkflows } from './api'
+import { type DrawingApi, workflowApi } from './api'
 import type { WorkflowSummary } from './types'
 
 type LibraryState =
@@ -12,7 +12,7 @@ type LibraryState =
       readonly deleteWorkflow: (id: string) => Promise<void>
     }
 
-export const useWorkflowLibrary = (): LibraryState => {
+export const useWorkflowLibrary = (api: DrawingApi = workflowApi): LibraryState => {
   const [state, setState] = useState<
     | { readonly status: 'loading' }
     | { readonly status: 'error'; readonly message: string }
@@ -27,7 +27,7 @@ export const useWorkflowLibrary = (): LibraryState => {
     let cancelled = false
     void (async () => {
       try {
-        const items = await listWorkflows()
+        const items = await api.list()
         if (!cancelled) {
           setState({ status: 'ready', items, deleteError: null })
         }
@@ -43,7 +43,7 @@ export const useWorkflowLibrary = (): LibraryState => {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [api])
 
   if (state.status !== 'ready') {
     return state
@@ -53,7 +53,7 @@ export const useWorkflowLibrary = (): LibraryState => {
     ...state,
     deleteWorkflow: async (id: string) => {
       try {
-        await deleteWorkflowRequest(id)
+        await api.remove(id)
         setState((current) => {
           if (current.status !== 'ready') {
             return current

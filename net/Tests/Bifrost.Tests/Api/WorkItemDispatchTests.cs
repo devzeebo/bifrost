@@ -13,6 +13,7 @@ using Shouldly;
 using Wolverine;
 using DeclareWorkerOffline = Orchestrator::Bifrost.WorkerNodes.DeclareWorkerOffline;
 using DeliverClaimedWork = Orchestrator::Bifrost.TrackedWorkItems.Dispatch.DeliverClaimedWork;
+using TrackedWorkItemClaimed = Orchestrator::Bifrost.TrackedWorkItems.Events.TrackedWorkItemClaimed;
 using TrackedWorkItemModel = Orchestrator::Bifrost.TrackedWorkItems.Projections.TrackedWorkItemView.Model;
 
 namespace Bifrost.Tests.Api;
@@ -411,6 +412,190 @@ public class WorkItemDispatchTests
 
         _factory.ExecuteClaimedWork.Received.ShouldHaveSingleItem().WorkItemId.ShouldBe(id);
         (await Get(client, id)).HolderId.ShouldBe(workerId);
+    }
+
+    [Fact]
+    public async Task handoff_before_run_created_is_noop_until_create_run_delivers()
+    {
+        var client = _factory.CreateClient();
+        var workerId = await RegisterWorker();
+        var id = Guid.NewGuid();
+        var lateRunId = Guid.NewGuid();
+        _factory.WorkItemLedger.Seed(id);
+        _factory.ExecuteClaimedWork.Clear();
+
+        (await Post(client, "/create-tracked-work-item", Body(id, "accept"))).StatusCode.ShouldBe(
+            HttpStatusCode.NoContent
+        );
+
+        await using (var session = _factory.Services.GetRequiredService<IDocumentStore>().LightweightSession())
+        {
+            session.Events.Append(
+                id,
+                new TrackedWorkItemClaimed
+                {
+                    WorkerId = workerId,
+                    RunId = lateRunId,
+                    Actor = WorkItemLifecycleActors.Orchestrator,
+                    Reason = "dispatch",
+                }
+            );
+            await session.SaveChangesAsync();
+        }
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope
+                .ServiceProvider.GetRequiredService<IMessageBus>()
+                .InvokeAsync(
+                    new DeliverClaimedWork
+                    {
+                        WorkItemId = id,
+                        WorkerId = workerId,
+                        RunId = lateRunId,
+                    }
+                );
+        }
+
+        _factory.ExecuteClaimedWork.Received.ShouldBeEmpty();
+
+        (
+            await Post(
+                client,
+                "/create-run",
+                new
+                {
+                    id = lateRunId,
+                    workItemId = id,
+                    actor = WorkItemLifecycleActors.Orchestrator,
+                    reason = "late run",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        await WaitFor(
+            () => Task.FromResult(_factory.ExecuteClaimedWork.Received.Any(r => r.WorkItemId == id)),
+            "create-run cascade handoff"
+        );
+        var delivered = _factory.ExecuteClaimedWork.Received.Single(r => r.WorkItemId == id);
+        delivered.WorkerId.ShouldBe(workerId);
+        delivered.RunId.ShouldBe(lateRunId);
+    }
+
+    [Fact]
+    public async Task create_run_before_claim_is_noop_until_claim_delivers()
+    {
+        var client = _factory.CreateClient();
+        var workerId = await RegisterWorker();
+        var id = Guid.NewGuid();
+        var earlyRunId = Guid.NewGuid();
+        _factory.WorkItemLedger.Seed(id);
+        _factory.ExecuteClaimedWork.Clear();
+
+        (await Post(client, "/create-tracked-work-item", Body(id, "accept"))).StatusCode.ShouldBe(
+            HttpStatusCode.NoContent
+        );
+        (
+            await Post(
+                client,
+                "/create-run",
+                new
+                {
+                    id = earlyRunId,
+                    workItemId = id,
+                    actor = WorkItemLifecycleActors.Orchestrator,
+                    reason = "early run",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        _factory.ExecuteClaimedWork.Received.Where(r => r.WorkItemId == id).ShouldBeEmpty();
+
+        await using (var session = _factory.Services.GetRequiredService<IDocumentStore>().LightweightSession())
+        {
+            session.Events.Append(
+                id,
+                new TrackedWorkItemClaimed
+                {
+                    WorkerId = workerId,
+                    RunId = earlyRunId,
+                    Actor = WorkItemLifecycleActors.Orchestrator,
+                    Reason = "dispatch",
+                }
+            );
+            await session.SaveChangesAsync();
+        }
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope
+                .ServiceProvider.GetRequiredService<IMessageBus>()
+                .InvokeAsync(
+                    new DeliverClaimedWork
+                    {
+                        WorkItemId = id,
+                        WorkerId = workerId,
+                        RunId = earlyRunId,
+                    }
+                );
+        }
+
+        var delivered = _factory.ExecuteClaimedWork.Received.Single(r => r.WorkItemId == id);
+        delivered.WorkerId.ShouldBe(workerId);
+        delivered.RunId.ShouldBe(earlyRunId);
+    }
+
+    [Fact]
+    public async Task stale_create_run_does_not_deliver_when_item_claimed_for_another_run()
+    {
+        var client = _factory.CreateClient();
+        var workerId = await RegisterWorker();
+        var id = Guid.NewGuid();
+        var staleRunId = Guid.NewGuid();
+        _factory.WorkItemLedger.Seed(id);
+        _factory.ExecuteClaimedWork.Clear();
+
+        (await Post(client, "/create-tracked-work-item", Body(id, "accept"))).StatusCode.ShouldBe(
+            HttpStatusCode.NoContent
+        );
+        (
+            await Post(client, "/claim-tracked-work-item", Body(id, "dispatch", workerId))
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        await WaitFor(
+            () => Task.FromResult(_factory.ExecuteClaimedWork.Received.Any(r => r.WorkItemId == id)),
+            "initial handoff"
+        );
+        _factory.ExecuteClaimedWork.Clear();
+
+        (
+            await Post(
+                client,
+                "/create-run",
+                new
+                {
+                    id = staleRunId,
+                    workItemId = id,
+                    actor = WorkItemLifecycleActors.Orchestrator,
+                    reason = "stale run",
+                }
+            )
+        ).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        await using (var scope = _factory.Services.CreateAsyncScope())
+        {
+            await scope
+                .ServiceProvider.GetRequiredService<IMessageBus>()
+                .InvokeAsync(
+                    new DeliverClaimedWork
+                    {
+                        WorkItemId = id,
+                        WorkerId = workerId,
+                        RunId = staleRunId,
+                    }
+                );
+        }
+
+        _factory.ExecuteClaimedWork.Received.Where(r => r.WorkItemId == id).ShouldBeEmpty();
     }
 
     [Fact]

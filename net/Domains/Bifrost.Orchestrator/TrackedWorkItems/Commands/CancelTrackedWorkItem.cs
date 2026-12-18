@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Bifrost.DelegateWorkflow.Contracts;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
@@ -7,6 +8,7 @@ using Bifrost.TrackedWorkItems.Events;
 using Bifrost.TrackedWorkItems.Projections;
 using Bifrost.TrackedWorkItems.Services;
 using Bifrost.Workflows.Contracts;
+using Bifrost.WorkItems.Contracts;
 using Marten;
 using Wolverine;
 using Wolverine.Marten;
@@ -38,6 +40,17 @@ public static class CancelTrackedWorkItemHandler
 
         if (view.Status == TrackedWorkItemStatuses.Executing)
         {
+            var ledger = await bifrostBus
+                .Request<GetWorkItemApi.Query, GetWorkItemApi.Response>(
+                    new GetWorkItemApi.Query { Id = command.Id }
+                )
+                .ConfigureAwait(false);
+            if (DelegateWorkItemDefaults.IsDelegateRoot(ledger.Metadata))
+            {
+                await CancelDelegateRoot(command, actor, bifrostBus).ConfigureAwait(false);
+                return;
+            }
+
             try
             {
                 await bifrostBus
@@ -142,6 +155,33 @@ public static class CancelTrackedWorkItemHandler
                 },
             ]
         );
+    }
+
+    static async Task CancelDelegateRoot(
+        CancelTrackedWorkItemApi.Command command,
+        string actor,
+        IBifrostBus bifrostBus
+    )
+    {
+        try
+        {
+            await bifrostBus
+                .Request<CancelAttachedDelegateWorkflowRootApi.Command, Unit>(
+                    new CancelAttachedDelegateWorkflowRootApi.Command
+                    {
+                        RootWorkItemId = command.Id,
+                        Actor = actor,
+                        Reason = command.Reason,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (BusException ex)
+        {
+            throw new CommandValidationException(
+                $"Cannot cancel executing work item {command.Id} through delegate workflow cancel: {ex.Error.Message}"
+            );
+        }
     }
 
     static void EnsureExpected(TrackedWorkItemView.Model view, JsonObject? expected)
