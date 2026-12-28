@@ -1,5 +1,6 @@
 import type { ComponentProps } from 'react'
 import {
+  createDelegateGateNode,
   createExecuteWorkflowNode,
   delegateDrawingOperations,
 } from '../../delegateWorkflows/drawing'
@@ -13,11 +14,12 @@ type DelegateWorkflowEditorProps = Omit<
 
 const delegateToolbar = (): readonly EditorToolbarAction[] => [
   { label: 'Add execute workflow', create: createExecuteWorkflowNode },
+  { label: 'Add gate', create: createDelegateGateNode },
 ]
 
 const renderDelegateNodePanel = (props: EditorNodePanelProps) => <DelegateWorkflowNodePanel {...props} />
 
-/** The workflow editor restricted to work item, execute workflow, and output nodes. */
+/** The workflow editor restricted to work item, execute workflow, gate, and output nodes. */
 export const DelegateWorkflowEditor = (props: DelegateWorkflowEditorProps) => (
   <WorkflowEditor
     {...props}

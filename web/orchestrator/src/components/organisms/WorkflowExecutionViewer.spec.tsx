@@ -13,7 +13,23 @@ const childRunId = '22222222-2222-2222-2222-222222222222'
 describe('WorkflowExecutionViewer', () => {
   withAspect(reset, reset)
 
-  test('selecting a node loads that node work item runs and auto-expands the latest run', {
+  test('the log stream shows inputs, runs, and outputs for each issued node', {
+    given: {
+      a_snapshot_with_an_issued_node,
+      the_issued_node_has_inputs_and_outputs,
+      child_runs_available,
+    },
+    when: {
+      the_viewer_renders,
+    },
+    then: {
+      the_log_stream_shows_the_child_run_output,
+      the_log_stream_shows_the_issued_inputs,
+      the_log_stream_shows_the_produced_outputs,
+    },
+  })
+
+  test('selecting an issued node focuses its log stream group', {
     given: {
       a_snapshot_with_an_issued_node,
       child_runs_available,
@@ -23,8 +39,8 @@ describe('WorkflowExecutionViewer', () => {
       the_issued_node_is_selected,
     },
     then: {
-      the_child_run_is_visible,
-      the_latest_run_details_are_automatically_expanded,
+      the_issued_node_group_is_focused,
+      the_log_stream_shows_the_child_run_output,
     },
   })
 
@@ -39,7 +55,7 @@ describe('WorkflowExecutionViewer', () => {
     },
     then: {
       the_work_item_body_is_visible,
-      no_runs_were_fetched,
+      the_root_work_item_runs_were_not_fetched,
     },
   })
 })
@@ -156,6 +172,14 @@ function child_runs_available(this: Context) {
   })
 }
 
+function the_issued_node_has_inputs_and_outputs(this: Context) {
+  this.nodeExecutions = this.nodeExecutions.map((row) => ({
+    ...row,
+    issuedInputs: { in: { portName: 'in', value: 'issued input value' } },
+    producedOutputs: { nout: 'produced output value' },
+  }))
+}
+
 function a_root_work_item_body(this: Context) {
   this.rootWorkItemData = {
     prompt: 'build the bridge',
@@ -186,29 +210,44 @@ function the_work_item_node_is_selected() {
   fireEvent.pointerDown(node!)
 }
 
-async function the_child_run_is_visible() {
+async function the_log_stream_shows_the_child_run_output() {
   await waitFor(() => {
-    expect(screen.getByText(childRunId.slice(0, 8))).toBeTruthy()
+    const group = document.querySelector(`[data-log-group="${nodeId}"]`)
+    expect(group?.textContent).toContain('child run output')
   })
-  expect(screen.getAllByText('script-node').length).toBeGreaterThan(0)
-  expect(screen.getAllByText('succeeded').length).toBeGreaterThan(0)
 }
 
-async function the_latest_run_details_are_automatically_expanded() {
-  expect((await screen.findAllByText('child run output')).length).toBeGreaterThan(0)
-  expect(screen.getByText('Inputs')).toBeTruthy()
-  expect(screen.getByText('Logs')).toBeTruthy()
-  expect(screen.getByText('Outputs')).toBeTruthy()
+function the_log_stream_shows_the_issued_inputs() {
+  const inputs = logGroup()?.querySelector('[data-log-section="inputs"]')
+  expect(inputs?.textContent).toContain('"in": "issued input value"')
+}
+
+function the_log_stream_shows_the_produced_outputs() {
+  const outputs = logGroup()?.querySelector('[data-log-section="outputs"]')
+  expect(outputs?.textContent).toContain('"out": "produced output value"')
+}
+
+function the_issued_node_group_is_focused() {
+  expect(logGroup()?.className).toContain('border-signal')
+}
+
+function logGroup(): Element | null {
+  return document.querySelector(`[data-log-group="${nodeId}"]`)
 }
 
 function the_work_item_body_is_visible() {
-  expect(screen.getByText('Work item body')).toBeTruthy()
-  expect(screen.getByText(/"prompt": "build the bridge"/)).toBeTruthy()
-  expect(screen.getByText(/"priority": 1/)).toBeTruthy()
+  const group = document.querySelector('[data-log-group="input"]')
+  expect(group?.className).toContain('border-signal')
+  const body = group?.querySelector('[data-log-section="body"]')
+  expect(body?.textContent).toContain('"prompt": "build the bridge"')
+  expect(body?.textContent).toContain('"priority": 1')
 }
 
-function no_runs_were_fetched(this: Context) {
-  expect(this.fetchMock).not.toHaveBeenCalled()
+function the_root_work_item_runs_were_not_fetched(this: Context) {
+  const rootFetches = this.fetchMock.mock.calls.filter(([, init]) =>
+    String((init as RequestInit | undefined)?.body ?? '').includes(rootWorkItemId),
+  )
+  expect(rootFetches).toEqual([])
 }
 
 function jsonOk(body: unknown): Response {

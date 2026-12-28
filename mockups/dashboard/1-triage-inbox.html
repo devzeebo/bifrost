@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>1 · Triage inbox</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  .d-body { display: grid; grid-template-columns: 440px 1fr; flex: 1; min-height: 0; }
+  .d-list { border-right: 1px solid #999; display: flex; flex-direction: column; min-height: 0; }
+  .item { padding: 10px 16px; border-bottom: 1px solid #e0e0e0; cursor: pointer; }
+  .item:hover { background: #fafafa; }
+  .detail { padding: 20px 28px; display: flex; flex-direction: column; gap: 16px; overflow: auto; }
+  .actionbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .chips { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #ccc; flex-wrap: wrap; }
+  .chips button[aria-pressed='true'] { background: #222; color: #fff; }
+  .m-screen { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .m-item { position: relative; overflow: hidden; border-bottom: 1px solid #e0e0e0; }
+  .m-item .content { padding: 12px 16px; background: #fff; transition: transform 0.15s; position: relative; z-index: 1; }
+  .m-item.swiped .content { transform: translateX(-200px); }
+  .m-item .behind { position: absolute; right: 0; top: 0; bottom: 0; display: flex; }
+  .m-item .behind button { width: 100px; border: 0; border-left: 1px solid #fff; background: #555; color: #fff; }
+  .m-item .behind button.primary { background: #222; }
+  .m-sticky { border-top: 1px solid #999; padding: 10px 12px 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .m-sticky button { padding: 12px 0; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>1 · Triage inbox</h1>
+  <span class="muted">One prioritized queue, a preview pane, and keyboard or swipe actions.</span>
+  <nav><a href="index.html">All mockups</a><a href="2-focus-queue.html">Next →</a></nav>
+</header>
+
+<div class="stage">
+  <div>
+    <div class="frame-label">Desktop · 1200 wide</div>
+    <div class="desktop" id="desktop">
+      <div class="appbar">
+        <span class="title">Work items</span>
+        <input placeholder="Search title, workflow, id  ( / )" style="width: 320px; padding: 4px 8px" />
+        <span class="spacer"></span>
+        <span class="small muted">4 running · refreshes live</span>
+        <button>+ New work item</button>
+      </div>
+      <div class="d-body">
+        <div class="d-list">
+          <div class="chips" id="d-chips"></div>
+          <div class="scroll" id="d-list"></div>
+          <div class="small muted" style="padding: 8px 16px; border-top: 1px solid #ccc">
+            <span class="kbd">j</span>/<span class="kbd">k</span> move ·
+            <span class="kbd">a</span> approve ·
+            <span class="kbd">s</span> send back ·
+            <span class="kbd">r</span> retry ·
+            <span class="kbd">o</span> open run ·
+            <span class="kbd">e</span> done/hide
+          </div>
+        </div>
+        <div class="detail" id="d-detail"></div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="frame-label">Mobile · 390 wide</div>
+    <div class="mobile" id="mobile">
+      <div class="statusbar">9:41</div>
+      <div class="m-screen" id="m-screen"></div>
+      <div class="toast"></div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Why this shape</h2>
+  <div>
+    <h3>Idea</h3>
+    <ul>
+      <li>Treat the board like an email inbox: everything that might need a human sits in one list, sorted by priority (Needs you, then Failed, Under way, Not started).</li>
+      <li>Selecting a row never leaves the page; the preview pane says what is being asked and offers the actions right there.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Desktop</h3>
+    <ul>
+      <li>List and preview side by side, so the operator never loses their place while triaging.</li>
+      <li>Keyboard-first: move with j/k, act with one key. Built for clearing several gates in a row.</li>
+      <li>Filter chips double as the status summary (counts) and narrow the list.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Mobile</h3>
+    <ul>
+      <li>Bottom tabs per group, reachable by thumb, with badges on Needs you and Failed.</li>
+      <li>Swipe left on a row (tap ⋯ here) reveals the main action and Open; no need to drill in for routine approvals.</li>
+      <li>Tapping a row pushes a full detail screen with a sticky action bar at the bottom.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Trade-offs</h3>
+    <ul>
+      <li>Approve and Send back assume a native gate decision API (marked <span class="new">new</span>); today gates read an external signal.</li>
+      <li>Under way and Not started are less visible; this design is for people who come to act, not to watch.</li>
+    </ul>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+  const b = window.board
+  const groups = [
+    { key: 'needsYou', label: 'Needs you' },
+    { key: 'failed', label: 'Failed' },
+    { key: 'underWay', label: 'Under way' },
+    { key: 'notStarted', label: 'Not started' },
+  ]
+  const all = groups.flatMap((g) => b[g.key].map((item) => ({ ...item, group: g.key })))
+  let filter = 'all'
+  let selected = all[0].id
+  let mTab = 'needsYou'
+  let mDetail = null
+  let mSwiped = null
+
+  const meta = (item) => {
+    if (item.group === 'needsYou') return item.gate ? `At gate · ${item.gate} · waiting ${item.waiting}` : `Worker hold · waiting ${item.waiting}`
+    if (item.group === 'failed') return `Failed ${item.ago} ago`
+    if (item.group === 'underWay') return `${item.step} · ${item.elapsed}`
+    return `Queued ${item.queued}`
+  }
+
+  const actions = (item) => {
+    if (item.group === 'needsYou' && item.gate) return [['primary', 'Approve', 'a'], ['', 'Send back…', 's'], ['', 'Open run', 'o']]
+    if (item.group === 'needsYou') return [['primary', 'Reply & resume', 'a'], ['', 'Release', ''], ['', 'Open run', 'o']]
+    if (item.group === 'failed') return [['primary', 'Retry', 'r'], ['', 'Open logs', 'o'], ['', 'Dismiss', 'e']]
+    if (item.group === 'underWay') return [['', 'Open live log', 'o'], ['', 'Cancel', '']]
+    return [['', 'Open', 'o'], ['', 'Cancel', '']]
+  }
+
+  const renderDesktop = () => {
+    document.getElementById('d-chips').innerHTML = [['all', 'All', all.length], ...groups.map((g) => [g.key, g.label, b[g.key].length])]
+      .map(([k, l, n]) => `<button aria-pressed="${filter === k}" data-filter="${k}">${l} ${n}</button>`).join('')
+    const visible = all.filter((i) => filter === 'all' || i.group === filter)
+    let lastGroup = null
+    document.getElementById('d-list').innerHTML = visible.map((item) => {
+      const head = item.group !== lastGroup ? `<div class="section-h">${groups.find((g) => g.key === item.group).label}</div>` : ''
+      lastGroup = item.group
+      return `${head}<div class="item ${item.id === selected ? 'selected' : ''}" data-id="${item.id}">
+        <div class="row"><span class="grow truncate">${esc(item.headline)}</span><span class="mono small muted">${item.id}</span></div>
+        <div class="small muted">${esc(meta(item))}</div></div>`
+    }).join('')
+    const item = all.find((i) => i.id === selected)
+    document.getElementById('d-detail').innerHTML = `
+      <div class="small muted">${esc(item.workflow)}${item.child ? ` › ${esc(item.child)}` : ''} · <span class="mono">${item.id}</span></div>
+      <h2 style="margin:0">${esc(item.headline)}</h2>
+      <div class="tag">${esc(meta(item))}</div>
+      ${item.ask ? `<div class="box"><div class="small muted">What is being asked</div>${esc(item.ask)}</div>` : ''}
+      ${item.reason ? `<div class="box"><div class="small muted">Failure</div>${esc(item.reason)}</div>` : ''}
+      ${item.gate ? `<div class="box hatch" style="height:140px"><span class="small muted">Gate inputs preview: plan / PR summary rendered here</span></div>` : ''}
+      ${item.group === 'needsYou' && item.gate ? `<textarea placeholder="Feedback for send back (optional)" rows="3" style="width:100%"></textarea>` : ''}
+      <div class="actionbar">${actions(item).map(([c, l, k]) => `<button class="${c}">${l}${k ? ` <span class="kbd">${k}</span>` : ''}</button>`).join('')}
+        ${item.group === 'needsYou' ? '<span class="new">new</span>' : ''}</div>
+      <div class="small muted">Steps so far</div>
+      <div class="box hatch" style="height:120px"><span class="small muted">compact step timeline</span></div>`
+  }
+
+  const renderMobile = () => {
+    const screen = document.getElementById('m-screen')
+    if (mDetail) {
+      const item = all.find((i) => i.id === mDetail)
+      const acts = actions(item).slice(0, 2)
+      screen.innerHTML = `
+        <div class="appbar"><button class="ghost" data-back>‹ Back</button><span class="spacer"></span><button class="ghost">⋯</button></div>
+        <div class="scroll" style="padding:16px; display:flex; flex-direction:column; gap:12px">
+          <div class="small muted">${esc(item.workflow)}</div>
+          <h3 style="margin:0">${esc(item.headline)}</h3>
+          <div class="tag">${esc(meta(item))}</div>
+          ${item.ask ? `<div class="box">${esc(item.ask)}</div>` : ''}
+          ${item.reason ? `<div class="box">${esc(item.reason)}</div>` : ''}
+          <div class="box hatch" style="height:180px"><span class="small muted">plan / PR / log preview</span></div>
+          <button>Open full run</button>
+        </div>
+        <div class="m-sticky">${acts.map(([c, l]) => `<button class="${c}" data-act="${l}">${l}</button>`).join('')}</div>`
+      return
+    }
+    const list = b[mTab].map((item) => ({ ...item, group: mTab }))
+    screen.innerHTML = `
+      <div class="appbar"><span class="title">${groups.find((g) => g.key === mTab).label}</span><span class="spacer"></span><button class="ghost">+ New</button></div>
+      <div class="scroll">${list.map((item) => {
+        const [main] = actions(item)
+        return `<div class="m-item ${mSwiped === item.id ? 'swiped' : ''}">
+          <div class="behind"><button class="primary" data-act="${main[1]}">${main[1]}</button><button data-open="${item.id}">Open</button></div>
+          <div class="content row">
+            <div class="grow" data-open="${item.id}"><div class="truncate">${esc(item.headline)}</div><div class="small muted">${esc(meta(item))}</div></div>
+            <button class="ghost" data-swipe="${item.id}" title="simulates swipe left">⋯</button>
+          </div></div>`
+      }).join('') || '<p class="muted" style="padding:16px">Nothing here.</p>'}</div>
+      <div class="tabbar">${groups.map((g) => `<button aria-pressed="${mTab === g.key}" data-tab="${g.key}">${g.label}${g.key === 'needsYou' || g.key === 'failed' ? ` (${b[g.key].length})` : ''}</button>`).join('')}</div>`
+  }
+
+  document.getElementById('desktop').addEventListener('click', (e) => {
+    const f = e.target.closest('[data-filter]')
+    if (f) { filter = f.dataset.filter; const first = all.find((i) => filter === 'all' || i.group === filter); if (first) selected = first.id }
+    const row = e.target.closest('[data-id]')
+    if (row) selected = row.dataset.id
+    renderDesktop()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT') return
+    const visible = all.filter((i) => filter === 'all' || i.group === filter)
+    const at = visible.findIndex((i) => i.id === selected)
+    if (e.key === 'j') selected = visible[Math.min(at + 1, visible.length - 1)].id
+    if (e.key === 'k') selected = visible[Math.max(at - 1, 0)].id
+    renderDesktop()
+  })
+  const mobile = document.getElementById('mobile')
+  mobile.addEventListener('click', (e) => {
+    const t = e.target
+    if (t.closest('[data-tab]')) { mTab = t.closest('[data-tab]').dataset.tab; mSwiped = null }
+    else if (t.closest('[data-swipe]')) { const id = t.closest('[data-swipe]').dataset.swipe; mSwiped = mSwiped === id ? null : id }
+    else if (t.closest('[data-act]')) { toast(mobile, `${t.closest('[data-act]').dataset.act} ✓`); mSwiped = null }
+    else if (t.closest('[data-open]')) mDetail = t.closest('[data-open]').dataset.open
+    else if (t.closest('[data-back]')) mDetail = null
+    else return
+    renderMobile()
+  })
+  renderDesktop()
+  renderMobile()
+</script>
+</body>
+</html>

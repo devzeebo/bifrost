@@ -6,12 +6,26 @@ type PageLayoutProps = {
   readonly subtitle: string
   readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'delegate-workflows' | 'projects' | 'secrets'
   readonly actions?: ReactNode
+  readonly wide?: boolean
+  readonly fit?: boolean
   readonly children: ReactNode
 }
 
-export const PageLayout = ({ title, subtitle, current, actions, children }: PageLayoutProps) => (
-  <main className="mx-auto flex w-full max-w-7xl flex-col gap-10 px-6 py-12">
-    <header className="flex flex-col gap-4">
+export const PageLayout = ({
+  title,
+  subtitle,
+  current,
+  actions,
+  wide = false,
+  fit = false,
+  children,
+}: PageLayoutProps) => (
+  <main
+    className={`mx-auto flex w-full flex-col px-6 ${wide ? 'max-w-none gap-6 py-6' : 'max-w-7xl gap-10 py-12'} ${
+      fit ? 'split:h-screen split:overflow-hidden' : ''
+    }`}
+  >
+    <header className="flex shrink-0 flex-col gap-4">
       <AppNav current={current} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">
@@ -21,6 +35,10 @@ export const PageLayout = ({ title, subtitle, current, actions, children }: Page
         {actions}
       </div>
     </header>
-    <div className="flex flex-col gap-8">{children}</div>
+    <div
+      className={`flex flex-col ${wide ? 'gap-4' : 'gap-8'} ${fit ? 'split:min-h-0 split:flex-1' : ''}`}
+    >
+      {children}
+    </div>
   </main>
 )

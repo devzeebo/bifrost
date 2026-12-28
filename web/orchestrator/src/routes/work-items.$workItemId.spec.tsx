@@ -1,5 +1,5 @@
 import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/react-router'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
 import { routeTree } from '../routeTree.gen'
@@ -93,7 +93,7 @@ describe('work item detail route', () => {
     },
   })
 
-  test('delegate root step list filters by the selected node', {
+  test('selecting a delegate node focuses its step group', {
     given: {
       a_delegate_root_running_its_second_step,
     },
@@ -102,7 +102,7 @@ describe('work item detail route', () => {
       the_review_node_is_selected,
     },
     then: {
-      only_review_steps_are_listed,
+      the_review_step_group_is_focused,
     },
   })
 })
@@ -471,8 +471,10 @@ async function the_work_item_node_is_selected() {
 }
 
 async function the_work_item_body_is_visible() {
-  expect(await screen.findByText('Work item body')).toBeInTheDocument()
-  expect(screen.getByText(/"title": "fix login"/)).toBeInTheDocument()
+  await waitFor(() => {
+    const body = document.querySelector('[data-log-group="input"] [data-log-section="body"]')
+    expect(body?.textContent).toContain('"title": "fix login"')
+  })
 }
 
 async function the_delegate_steps_are_visible() {
@@ -504,11 +506,14 @@ async function the_review_node_is_selected() {
   fireEvent.pointerDown(node!)
 }
 
-async function only_review_steps_are_listed() {
+async function the_review_step_group_is_focused() {
   await vi.waitFor(() => {
-    expect(document.querySelectorAll('[data-delegate-step]')).toHaveLength(1)
+    const review = document.querySelector('[data-delegate-step="step-0"]')
+    expect(review?.className).toContain('border-signal')
   })
-  expect(screen.getByRole('button', { name: 'Show all steps' })).toBeInTheDocument()
+  const fix = document.querySelector('[data-delegate-step="active"]')
+  expect(fix?.className).not.toContain('border-signal')
+  expect(document.querySelectorAll('[data-delegate-step]')).toHaveLength(2)
 }
 
 const jsonResponse = (body: unknown): Response =>

@@ -71,11 +71,12 @@ public sealed class NodeTransformerRunner : INodeTransformerRunner
             cancellationToken
         );
 
-    async Task<TransformerResult> Run(
+    internal async Task<TransformerResult> Run(
         string body,
         JsonObject args,
         string label,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? environment = null
     )
     {
         var workDir = Path.Combine(Path.GetTempPath(), "bifrost-transformer-" + Guid.NewGuid().ToString("N"));
@@ -96,6 +97,10 @@ public sealed class NodeTransformerRunner : INodeTransformerRunner
             process.StartInfo.RedirectStandardOutput = true;
             process.StartInfo.UseShellExecute = false;
             process.StartInfo.CreateNoWindow = true;
+            foreach (var (key, value) in environment ?? new Dictionary<string, string>())
+            {
+                process.StartInfo.Environment[key] = value;
+            }
 
             if (!process.Start())
             {
@@ -167,7 +172,7 @@ public sealed class NodeTransformerRunner : INodeTransformerRunner
         const mod = await import('./body.mjs')
         const handler = mod.handler ?? mod.default
         if (typeof handler !== 'function') {
-          throw new Error('transformer body must export handler (or default) as a function')
+          throw new Error('body must export handler (or default) as a function')
         }
         const value = await handler(args)
         await writeFile('./result.json', JSON.stringify({ value: value ?? null }) + '\n')

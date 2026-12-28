@@ -25,6 +25,9 @@ public static class ListPendingTrackedWorkItemsHandler
                     Id = i.Id,
                     Status = i.Status,
                     HolderId = i.HolderId,
+                    Title = i.Title,
+                    Subtitle = i.Subtitle,
+                    StatusChangedAt = i.StatusChangedAt,
                 })
                 .ToList(),
         };

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Work items dashboard mockups</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  main { max-width: 1100px; margin: 24px auto; background: #fff; border: 1px solid #999; padding: 20px 28px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-bottom: 1px solid #ddd; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: #555; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Work items dashboard: structure mockups</h1>
+  <p class="muted">Grayscale wireframes, so judge structure and actions rather than looks. Each page shows a desktop frame and a phone frame side by side; the buttons are clickable. Actions marked <span class="new">new</span> need backend work that doesn't exist yet (mostly native gate decisions).</p>
+  <table>
+    <tr><th>Mockup</th><th>Organizing idea</th><th>Desktop interaction</th><th>Mobile interaction</th><th>Best when</th></tr>
+    <tr><td><a href="1-triage-inbox.html">1 · Triage inbox</a></td><td>One prioritized list plus a preview pane</td><td>Keyboard j/k and one-key actions; filter chips</td><td>Bottom tabs per group; swipe actions; push to detail</td><td>You come to clear work quickly</td></tr>
+    <tr><td><a href="2-focus-queue.html">2 · Focus queue</a></td><td>One decision at a time; everything else ambient</td><td>Queue rail, big decision card, ambient rail</td><td>Full-screen card, thumb action bar, pull-up sheet</td><td>Gates are frequent and need real reading</td></tr>
+    <tr><td><a href="3-sectioned-cockpit.html">3 · Sectioned cockpit, refined</a></td><td>Today's sections, with actions on the rows</td><td>Expand rows in place; bulk select on Failed</td><td>Scrolling count strip; top 3 per section; floating +</td><td>Lowest-risk step from what's built</td></tr>
+    <tr><td><a href="4-workflow-lanes.html">4 · Grouped by workflow</a></td><td>Group by workflow; state is a filter</td><td>Facets, saved views, bulk retry/cancel</td><td>Filter chips, accordions, long-press action sheet</td><td>Many items across a few pipelines</td></tr>
+    <tr><td><a href="5-activity-feed.html">5 · Open loops + activity feed</a></td><td>What's waiting on me, and what changed</td><td>Loop cards plus a filterable event stream</td><td>Loops / Activity toggle; inline actions; notification deep links</td><td>You check in periodically</td></tr>
+  </table>
+  <h3>Mix-and-match pieces</h3>
+  <ul>
+    <li>Inline gate decisions (Approve / Send back with a note) appear in every mockup. That backend capability is what unlocks most of the speed-up.</li>
+    <li>"Since you last looked" (mockup 5) could become the summary line in mockups 1–3.</li>
+    <li>Mobile patterns can be mixed independently of desktop: for example, mockup 3 on desktop with mockup 2's card on mobile.</li>
+  </ul>
+</main>
+</body>
+</html>

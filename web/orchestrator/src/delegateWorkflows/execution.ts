@@ -8,12 +8,18 @@ export const WORK_ITEM_METADATA_WORKFLOW_OUTPUT_KEY = 'workflowOutput'
 export type DelegateDecision = {
   readonly workflow: string
   readonly reasoning: string
+  /** True when a gate chose the target instead of the router. */
+  readonly forced: boolean
 }
+
+/** `workflow` runs a sub-workflow, `gate` waits on a script; null for the output step. */
+export type DelegateStepKind = 'workflow' | 'gate'
 
 export type DelegateStep = {
   readonly index: number
   readonly nodeId: string
   readonly nodeName: string | null
+  readonly kind: DelegateStepKind | null
   readonly workflowId: string | null
   readonly subWorkItemId: string | null
   readonly input: unknown
@@ -23,6 +29,7 @@ export type DelegateStep = {
 
 export type DelegateActiveStep = {
   readonly nodeId: string
+  readonly kind: DelegateStepKind | null
   readonly subWorkItemId: string | null
   readonly input: unknown
   readonly workItem: unknown
@@ -69,6 +76,7 @@ export const parseDelegateExecutionState = (raw: unknown): DelegateExecutionStat
         ? null
         : {
             nodeId: activeNodeId,
+            kind: parseKind(raw.activeKind),
             subWorkItemId: stringOrNull(raw.activeSubWorkItemId),
             input: raw.activeInput ?? null,
             workItem: raw.activeWorkItem ?? null,
@@ -87,6 +95,7 @@ const parseStep = (raw: unknown): DelegateStep[] => {
       index: raw.index,
       nodeId: raw.nodeId,
       nodeName: stringOrNull(raw.nodeName),
+      kind: parseKind(raw.kind),
       workflowId: stringOrNull(raw.workflowId),
       subWorkItemId: stringOrNull(raw.subWorkItemId),
       input: raw.input ?? null,
@@ -98,8 +107,11 @@ const parseStep = (raw: unknown): DelegateStep[] => {
 
 const parseDecision = (raw: unknown): DelegateDecision | null =>
   isRecord(raw) && typeof raw.workflow === 'string' && typeof raw.reasoning === 'string'
-    ? { workflow: raw.workflow, reasoning: raw.reasoning }
+    ? { workflow: raw.workflow, reasoning: raw.reasoning, forced: raw.forced === true }
     : null
+
+const parseKind = (raw: unknown): DelegateStepKind | null =>
+  raw === 'workflow' || raw === 'gate' ? raw : null
 
 const stringOrNull = (value: unknown): string | null => (typeof value === 'string' ? value : null)
 

@@ -2,20 +2,22 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Bifrost.MessageBus;
-using Bifrost.Secrets.Contracts;
 
-namespace Bifrost.WorkerNode;
+namespace Bifrost.Secrets.Contracts;
 
 /// <summary>
-/// Per-run Unix socket that reveals named secrets to a bifrost/node container.
-/// The container never receives the secret as an environment variable.
+/// Per-run Unix socket that reveals named secrets to a bifrost/node container or a host-side Node
+/// one-shot (via <c>BIFROST_SECRETS_SOCKET</c>). The process never receives the secret as an
+/// environment variable.
 /// </summary>
-sealed class SecretSocketBroker : IAsyncDisposable
+public sealed class SecretSocketBroker : IAsyncDisposable
 {
     public const string ContainerSocketPath = "/run/bifrost/secrets.sock";
     public const string ContainerMountPath = "/run/bifrost";
+    public const string SocketEnvironmentVariable = "BIFROST_SECRETS_SOCKET";
 
     public string HostDirectory { get; }
+    public string SocketPath => Path.Combine(HostDirectory, SocketFileName);
 
     public async Task Dispose()
     {
@@ -67,7 +69,7 @@ sealed class SecretSocketBroker : IAsyncDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         var hostDirectory = Directory.CreateTempSubdirectory($"bifrost-secrets-{runId:N}-").FullName;
-        var socketPath = Path.Combine(hostDirectory, "secrets.sock");
+        var socketPath = Path.Combine(hostDirectory, SocketFileName);
         if (File.Exists(socketPath))
         {
             File.Delete(socketPath);
@@ -218,6 +220,8 @@ sealed class SecretSocketBroker : IAsyncDisposable
 
         return $"secret reveal failed: {ex.GetType().Name}: {message}";
     }
+
+    const string SocketFileName = "secrets.sock";
 
     readonly Socket _listener;
     readonly IBifrostBus _bus;

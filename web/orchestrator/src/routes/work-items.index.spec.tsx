@@ -2,7 +2,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
-import type { TrackedWorkItem } from '../workItems/types'
+import type { TrackedWorkItem, WorkItemSummary } from '../workItems/types'
 import { routeTree } from '../routeTree.gen'
 
 const pendingId = '11111111-1111-1111-1111-111111111111'
@@ -12,11 +12,12 @@ const doneId = '44444444-4444-4444-4444-444444444444'
 const failedId = '55555555-5555-5555-5555-555555555555'
 const canceledId = '66666666-6666-6666-6666-666666666666'
 const workflowId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
+const gatedId = '77777777-7777-7777-7777-777777777777'
 
 describe('work items route', () => {
   withAspect(reset_page, reset_page)
 
-  test('board columns show pending paused in-progress done and failed', {
+  test('board sections group work by what the operator should do', {
     given: {
       a_full_board,
     },
@@ -24,8 +25,22 @@ describe('work items route', () => {
       the_work_items_page_opens,
     },
     then: {
-      board_columns_are_populated,
+      board_sections_are_populated,
+      finished_is_collapsed,
       canceled_is_not_on_the_board,
+    },
+  })
+
+  test('a work item stopped at a gate needs the operator', {
+    given: {
+      a_gated_work_item,
+    },
+    when: {
+      the_work_items_page_opens,
+    },
+    then: {
+      the_gated_item_needs_you,
+      the_gated_item_is_not_under_way,
     },
   })
 
@@ -116,12 +131,13 @@ describe('work items route', () => {
     },
   })
 
-  test('done column hide confirms and removes the item', {
+  test('finished hide confirms and removes the item', {
     given: {
       a_full_board,
     },
     when: {
       the_work_items_page_opens,
+      the_finished_section_is_expanded,
       hide_is_clicked_for_done_item,
       hide_is_confirmed,
     },
@@ -132,10 +148,12 @@ describe('work items route', () => {
   })
 })
 
+type ListedWorkItem = TrackedWorkItem | WorkItemSummary
+
 type Context = {
-  pending: readonly TrackedWorkItem[]
-  active: readonly TrackedWorkItem[]
-  terminal: readonly TrackedWorkItem[]
+  pending: readonly ListedWorkItem[]
+  active: readonly ListedWorkItem[]
+  terminal: readonly ListedWorkItem[]
   workflows: readonly {
     id: string
     name: string
@@ -191,6 +209,29 @@ function a_full_board(this: Context) {
     { id: doneId, status: 'succeeded', holderId: null },
     { id: failedId, status: 'failed', holderId: null },
     { id: canceledId, status: 'canceled', holderId: null },
+  ]
+}
+
+function a_gated_work_item(this: Context) {
+  this.active = [
+    {
+      id: gatedId,
+      status: 'executing',
+      holderId: null,
+      title: 'Ship feature',
+      subtitle: 'Add dark mode toggle',
+      statusChangedAt: '2026-12-22T10:00:00Z',
+      currentStep: { index: 2, name: 'Review plan' },
+      waitingGates: [
+        {
+          workItemId: gatedId,
+          workItemTitle: null,
+          gateNodeId: 'dddddddd-1111-1111-1111-111111111111',
+          gateName: 'Review plan',
+          stoppedAt: '2026-12-22T10:05:00Z',
+        },
+      ],
+    },
   ]
 }
 
@@ -350,17 +391,38 @@ async function the_submitted_link_is_shown() {
   expect(screen.queryByText('Workflow work item')).not.toBeInTheDocument()
 }
 
-async function board_columns_are_populated() {
-  expect(await screen.findByText('Pending')).toBeInTheDocument()
-  expect(screen.getByText('Paused')).toBeInTheDocument()
-  expect(screen.getByText('In progress')).toBeInTheDocument()
-  expect(screen.getByText('Done')).toBeInTheDocument()
-  expect(screen.getByText('Failed')).toBeInTheDocument()
-  expect(screen.getByText('11111111')).toBeInTheDocument()
-  expect(screen.getByText('22222222')).toBeInTheDocument()
-  expect(screen.getByText('33333333')).toBeInTheDocument()
-  expect(screen.getByText('44444444')).toBeInTheDocument()
-  expect(screen.getByText('55555555')).toBeInTheDocument()
+const section = async (name: string) => within(await screen.findByLabelText(name))
+
+async function board_sections_are_populated() {
+  expect(await screen.findByText('22222222')).toBeInTheDocument()
+  expect((await section('Needs you')).getByText('22222222')).toBeInTheDocument()
+  expect((await section('Failed')).getByText('55555555')).toBeInTheDocument()
+  expect((await section('Under way')).getByText('33333333')).toBeInTheDocument()
+  expect((await section('Not started')).getByText('11111111')).toBeInTheDocument()
+}
+
+async function finished_is_collapsed() {
+  expect(screen.getByText('Finished').closest('button')).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByText('44444444')).not.toBeInTheDocument()
+}
+
+async function the_gated_item_needs_you() {
+  const needsYou = await section('Needs you')
+  expect(await needsYou.findByText('At gate · Review plan')).toBeInTheDocument()
+  expect(needsYou.getByText('Add dark mode toggle')).toBeInTheDocument()
+  expect(needsYou.getByText('Ship feature')).toBeInTheDocument()
+  expect(needsYou.getByRole('link', { name: 'Review' })).toHaveAttribute(
+    'href',
+    `/work-items/${gatedId}`,
+  )
+}
+
+async function the_gated_item_is_not_under_way() {
+  expect((await section('Under way')).queryByText('77777777')).not.toBeInTheDocument()
+}
+
+async function the_finished_section_is_expanded() {
+  fireEvent.click(await screen.findByText('Finished'))
 }
 
 async function canceled_is_not_on_the_board() {
@@ -373,7 +435,7 @@ async function canceled_item_is_listed() {
 }
 
 async function board_is_hidden() {
-  expect(screen.queryByText('In progress')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Needs you')).not.toBeInTheDocument()
 }
 
 async function hide_is_clicked_for_done_item() {

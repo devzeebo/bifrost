@@ -15,7 +15,7 @@ describe('delegate execution metadata', () => {
     },
   })
 
-  test('reads steps, decisions, and the active sub-workflow run', {
+  test('reads steps, decisions (forced or routed), and the active sub-workflow run', {
     given: {
       metadata_for_a_running_delegate_root,
     },
@@ -72,19 +72,26 @@ function metadata_for_a_running_delegate_root(this: Context) {
     delegateExecutionState: {
       currentNodeId: 'review',
       activeNodeId: 'fix',
+      activeKind: 'workflow',
       activeSubWorkItemId: 'sub-2',
       activeInput: { data: { approved: false } },
       activeWorkItem: { data: { notes: 'fix it' }, workspace: 'ws' },
-      activeDecision: { workflow: 'wf-fix', reasoning: 'The review asked for changes.' },
+      activeDecision: {
+        workflow: 'wf-fix',
+        reasoning: "Gate 'Review' navigated to 'fix'.",
+        forced: true,
+      },
       steps: [
         {
           index: 0,
           nodeId: 'review',
           nodeName: 'Review',
+          kind: 'gate',
           workflowId: 'wf-review',
           subWorkItemId: 'sub-1',
           input: { data: { pr: 1 } },
           output: { data: { approved: false } },
+          decision: { workflow: 'wf-review', reasoning: 'Start with a review.' },
         },
       ],
     },
@@ -115,11 +122,12 @@ function completed_steps_are_read(this: Context) {
       index: 0,
       nodeId: 'review',
       nodeName: 'Review',
+      kind: 'gate',
       workflowId: 'wf-review',
       subWorkItemId: 'sub-1',
       input: { data: { pr: 1 } },
       output: { data: { approved: false } },
-      decision: null,
+      decision: { workflow: 'wf-review', reasoning: 'Start with a review.', forced: false },
     },
   ])
 }
@@ -127,10 +135,11 @@ function completed_steps_are_read(this: Context) {
 function active_step_is_read(this: Context) {
   expect(this.execution?.state?.active).toEqual({
     nodeId: 'fix',
+    kind: 'workflow',
     subWorkItemId: 'sub-2',
     input: { data: { approved: false } },
     workItem: { data: { notes: 'fix it' }, workspace: 'ws' },
-    decision: { workflow: 'wf-fix', reasoning: 'The review asked for changes.' },
+    decision: { workflow: 'wf-fix', reasoning: "Gate 'Review' navigated to 'fix'.", forced: true },
   })
 }
 

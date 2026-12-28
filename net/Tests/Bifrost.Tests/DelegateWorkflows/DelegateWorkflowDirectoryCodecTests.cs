@@ -48,6 +48,38 @@ public class DelegateWorkflowDirectoryCodecTests
     }
 
     [Fact]
+    public void gate_body_round_trips_through_a_body_mjs_file()
+    {
+        const string body = "export function handler({ inputs }) {\n  return { ready: false }\n}\n";
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var created = DelegateNodeDefaults.CreateGateNode(body);
+        var spec = created.Definition!.Spec!.DeepClone().AsObject();
+        spec[DelegateNodeDefaults.GatePollIntervalKey] = 60;
+        var gate = created with { Definition = created.Definition with { Spec = spec } };
+        var normalized = GraphValidation.Validate(
+            "gated",
+            [entry, gate, output],
+            [
+                DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, output.Inputs[0].Id),
+            ]
+        );
+
+        var files = Codec.Write("gated", normalized.Nodes, normalized.Connections);
+        var content = Codec.Read(files);
+
+        var byPath = files.ToDictionary(f => f.Path);
+        byPath[$"nodes/{gate.Id}/body.mjs"].ReadText().ShouldBe(body);
+        byPath[$"nodes/{gate.Id}/spec.yaml"].ReadText().ShouldContain(Codec.GateBodyFileKey);
+        var read = content.Nodes.Single(n => n.Id == gate.Id);
+        DelegateNodeDefaults.IsGate(read).ShouldBeTrue();
+        DelegateNodeDefaults.ReadGateBody(read).ShouldBe(body);
+        DelegateNodeDefaults.ReadGatePollInterval(read).ShouldBe(TimeSpan.FromSeconds(60));
+        Should.NotThrow(() => GraphValidation.Validate("gated", content.Nodes, content.Connections));
+    }
+
+    [Fact]
     public void read_rejects_a_missing_transformer_file()
     {
         var (nodes, connections, review) = Graph();

@@ -168,6 +168,15 @@ public static class AdvanceWorkflowExecutionHandler
                     }
                 )
                 .ConfigureAwait(false);
+            await bus.Publish(
+                    new WorkItemDescribed
+                    {
+                        WorkItemId = message.RootWorkItemId,
+                        Title = snapshot.Name,
+                        Subtitle = WorkItemDescribed.SubtitleFrom(ledger.Data),
+                    }
+                )
+                .ConfigureAwait(false);
 
             if (root.Status == TrackedWorkItemStatuses.Pending)
             {
@@ -268,6 +277,7 @@ public static class AdvanceWorkflowExecutionHandler
         }
 
         var inlineState = InlineExecutionState.Read(ledger.Metadata);
+        var waitingBefore = inlineState.WaitingGateIds.ToHashSet();
         Dictionary<Guid, JsonNode?> concludedOutputs;
         try
         {
@@ -325,6 +335,19 @@ public static class AdvanceWorkflowExecutionHandler
             await PersistInlineState(bus, message.RootWorkItemId, ledger, inlineState)
                 .ConfigureAwait(false);
         }
+
+        await GateSignals
+            .Publish(
+                bus,
+                GateSignals.Diff(
+                    message.RootWorkItemId,
+                    snapshot,
+                    waitingBefore,
+                    inlineState.WaitingGateIds,
+                    DateTimeOffset.UtcNow
+                )
+            )
+            .ConfigureAwait(false);
 
         if (gateWaiting || inlineState.WaitingGateIds.Count > 0)
         {

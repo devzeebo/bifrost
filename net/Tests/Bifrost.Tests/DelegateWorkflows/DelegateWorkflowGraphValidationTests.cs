@@ -225,6 +225,155 @@ public class DelegateWorkflowGraphValidationTests
     }
 
     [Fact]
+    public void gate_requires_a_body()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode(body: "  ");
+
+        var ex = ShouldRejectAsInvalid(() => GraphValidation.Validate("bad", [entry, output, gate]));
+        ex.Message.ShouldContain("'body'");
+    }
+
+    [Fact]
+    public void gate_requires_exactly_one_output()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode() with
+        {
+            Outputs =
+            [
+                new DelegateWorkflowPort { Id = Guid.NewGuid(), Name = "a", Schema = "unknown" },
+                new DelegateWorkflowPort { Id = Guid.NewGuid(), Name = "b", Schema = "unknown" },
+            ],
+        };
+
+        var ex = ShouldRejectAsInvalid(() => GraphValidation.Validate("bad", [entry, output, gate]));
+        ex.Message.ShouldContain("exactly one output port");
+    }
+
+    [Fact]
+    public void gate_output_is_the_union_of_its_connected_inputs_and_flows_downstream()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode(inputSchema: "{ pr: number }");
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var first = DelegateNodeDefaults.CreateGateNode();
+        var second = DelegateNodeDefaults.CreateGateNode();
+
+        var result = GraphValidation.Validate(
+            "gates",
+            [entry, output, second, first],
+            [
+                Conn(entry.Outputs[0].Id, first.Inputs[0].Id),
+                Conn(first.Outputs[0].Id, second.Inputs[0].Id),
+                Conn(second.Outputs[0].Id, output.Inputs[0].Id),
+            ]
+        );
+
+        var entrySchema = result.Nodes.Single(DelegateNodeDefaults.IsWorkItemInput).Outputs[0].Schema;
+        result.Nodes.Single(n => n.Id == first.Id).Outputs[0].Schema.ShouldBe(entrySchema);
+        result.Nodes.Single(n => n.Id == second.Id).Outputs[0].Schema.ShouldBe(entrySchema);
+        result.Nodes.Single(DelegateNodeDefaults.IsOutput).Inputs[0].Schema.ShouldBe(entrySchema);
+        result.Nodes.Single(n => n.Id == first.Id).Inputs.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public void gate_keeps_its_body_and_description()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = WithSpec(DelegateNodeDefaults.CreateGateNode(), spec =>
+            spec[DelegateNodeDefaults.DescriptionKey] = "  Wait for approval  "
+        );
+
+        var result = GraphValidation.Validate("gate", [entry, output, gate]);
+
+        var saved = result.Nodes.Single(n => n.Id == gate.Id);
+        DelegateNodeDefaults.ReadGateBody(saved).ShouldBe(DelegateNodeDefaults.DefaultGateBody);
+        DelegateNodeDefaults.ReadDescription(saved).ShouldBe("Wait for approval");
+        saved.Definition!.Spec!.AsObject().ContainsKey(DelegateNodeDefaults.GatePollIntervalKey).ShouldBeFalse();
+        DelegateNodeDefaults.ReadGatePollInterval(saved).ShouldBe(TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public void gate_keeps_its_poll_interval()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = WithSpec(DelegateNodeDefaults.CreateGateNode(), spec =>
+            spec[DelegateNodeDefaults.GatePollIntervalKey] = 60
+        );
+
+        var result = GraphValidation.Validate("gate", [entry, output, gate]);
+
+        DelegateNodeDefaults.ReadGatePollInterval(result.Nodes.Single(n => n.Id == gate.Id))
+            .ShouldBe(TimeSpan.FromSeconds(60));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("3601")]
+    [InlineData("1.5")]
+    [InlineData("\"60\"")]
+    public void gate_rejects_a_poll_interval_outside_1_to_3600_whole_seconds(string raw)
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = WithSpec(DelegateNodeDefaults.CreateGateNode(), spec =>
+            spec[DelegateNodeDefaults.GatePollIntervalKey] = JsonNode.Parse(raw)
+        );
+
+        var ex = ShouldRejectAsInvalid(() => GraphValidation.Validate("gate", [entry, output, gate]));
+        ex.Message.ShouldContain("'pollIntervalSeconds' must be a whole number of seconds from 1 to 3600");
+    }
+
+    [Fact]
+    public void branches_to_a_gate_and_a_workflow_are_distinct_candidates()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var otherGate = DelegateNodeDefaults.CreateGateNode();
+        var review = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "review");
+
+        Should.NotThrow(() =>
+            GraphValidation.Validate(
+                "branches",
+                [entry, output, gate, otherGate, review],
+                [
+                    Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                    Conn(entry.Outputs[0].Id, otherGate.Inputs[0].Id),
+                    Conn(entry.Outputs[0].Id, review.Inputs[0].Id),
+                ]
+            )
+        );
+    }
+
+    [Fact]
+    public void gate_targets_must_have_distinct_names()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var review = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "Fix");
+        var fix = DelegateNodeDefaults.CreateExecuteWorkflowNode(FixWorkflowId, "fix ");
+
+        var ex = ShouldRejectAsInvalid(() =>
+            GraphValidation.Validate(
+                "gate names",
+                [entry, output, gate, review, fix],
+                [
+                    Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                    Conn(gate.Outputs[0].Id, review.Inputs[0].Id),
+                    Conn(gate.Outputs[0].Id, fix.Inputs[0].Id),
+                ]
+            )
+        );
+        ex.Message.ShouldContain("more than one node named 'fix'");
+    }
+
+    [Fact]
     public void connected_input_union_parenthesizes_distinct_types()
     {
         var node = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "review") with

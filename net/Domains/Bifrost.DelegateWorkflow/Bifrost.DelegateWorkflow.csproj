@@ -21,6 +21,7 @@
     <ProjectReference Include="..\Bifrost.Projects.Contracts\Bifrost.Projects.Contracts.csproj" />
     <ProjectReference Include="..\Bifrost.WorkItems.Contracts\Bifrost.WorkItems.Contracts.csproj" />
     <ProjectReference Include="..\Bifrost.Orchestrator.Contracts\Bifrost.Orchestrator.Contracts.csproj" />
+    <ProjectReference Include="..\Bifrost.Secrets.Contracts\Bifrost.Secrets.Contracts.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Ai\Bifrost.Ai.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Configuration\Bifrost.Configuration.csproj" />
     <ProjectReference Include="..\..\Infrastructure\Bifrost.Workflows.Git.Abstractions\Bifrost.Workflows.Git.Abstractions.csproj" />

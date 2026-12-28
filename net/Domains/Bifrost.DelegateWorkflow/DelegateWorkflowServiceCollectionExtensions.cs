@@ -57,6 +57,8 @@ public static class DelegateWorkflowServiceCollectionExtensions
             services.AddSingleton<DelegateWorkflowResolver>();
             services.AddSingleton<ISubWorkflowCatalog, BusSubWorkflowCatalog>();
             services.AddSingleton<INodeTransformerRunner>(_ => new NodeTransformerRunner());
+            services.AddSingleton<IDelegateGateScriptRunner>(sp => new NodeDelegateGateScriptRunner(sp.GetRequiredService<IBifrostBus>()));
+            services.AddSingleton<IDelegateAdvanceScheduler, WolverineDelegateAdvanceScheduler>();
             services.AddSingleton<IDelegateWorkflowRouter, ModelDelegateWorkflowRouter>();
             return services;
         }

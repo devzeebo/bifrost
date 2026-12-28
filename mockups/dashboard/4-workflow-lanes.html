@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>4 · Grouped by workflow</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  .d-body { display: grid; grid-template-columns: 220px 1fr; flex: 1; min-height: 0; }
+  .facets { border-right: 1px solid #999; padding: 12px 14px; display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+  .facets label { display: flex; gap: 8px; align-items: center; }
+  .facets .count { margin-left: auto; color: #777; font-size: 12px; }
+  .grp { border: 1px solid #bbb; margin: 12px 16px; }
+  .grp-h { display: flex; gap: 12px; align-items: center; padding: 10px 12px; background: #f4f4f4; cursor: pointer; }
+  .grp-h .sum { font-size: 12px; color: #555; }
+  .it { display: grid; grid-template-columns: 22px 130px 1fr 160px 80px auto; gap: 10px; align-items: center; padding: 6px 12px; border-top: 1px solid #eee; }
+  .m-chips { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid #ccc; }
+  .m-chips button { white-space: nowrap; }
+  .m-chips button[aria-pressed='true'] { background: #222; color: #fff; }
+  .m-grp-h { padding: 12px 14px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid #ddd; background: #f6f6f6; }
+  .m-it { padding: 10px 14px; border-bottom: 1px solid #eee; display: flex; gap: 10px; align-items: center; }
+  .sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-top: 2px solid #333; padding: 14px 16px 22px; display: none; flex-direction: column; gap: 10px; z-index: 5; }
+  .sheet.open { display: flex; }
+  .sheet button { padding: 12px; text-align: left; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>4 · Grouped by workflow</h1>
+  <span class="muted">Organize by what kind of work it is; state becomes a filter and a summary.</span>
+  <nav><a href="3-sectioned-cockpit.html">← Prev</a><a href="index.html">All mockups</a><a href="5-activity-feed.html">Next →</a></nav>
+</header>
+
+<div class="stage">
+  <div>
+    <div class="frame-label">Desktop · 1200 wide</div>
+    <div class="desktop">
+      <div class="appbar">
+        <span class="title">Work items</span>
+        <input placeholder="Search" style="width: 260px; padding: 4px 8px" />
+        <span class="spacer"></span>
+        <span class="small muted" id="d-selcount"></span>
+        <button id="d-bulk-retry" disabled>Retry selected</button>
+        <button id="d-bulk-cancel" disabled>Cancel selected</button>
+        <button>+ New work item</button>
+      </div>
+      <div class="d-body">
+        <div class="facets" id="d-facets"></div>
+        <div class="scroll" id="d-groups"></div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="frame-label">Mobile · 390 wide</div>
+    <div class="mobile" id="mobile">
+      <div class="statusbar">9:41</div>
+      <div class="appbar"><span class="title">Work items</span><span class="spacer"></span><button class="ghost">Filter</button><button class="ghost">+</button></div>
+      <div class="m-chips" id="m-chips"></div>
+      <div class="scroll" id="m-groups"></div>
+      <div class="sheet" id="m-sheet"></div>
+      <div class="toast"></div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Why this shape</h2>
+  <div>
+    <h3>Idea</h3>
+    <ul>
+      <li>An operator often thinks "how is the PR pipeline doing?" rather than "show me everything failed". Group by workflow (or project); each group header summarizes its state in one line.</li>
+      <li>State is a filter (facets on desktop, chips on mobile), defaulting to "Needs you + Failed" so the urgent view is still the first view.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Desktop</h3>
+    <ul>
+      <li>Facet sidebar with counts: state, workflow, project. Multi-select works like a search tool.</li>
+      <li>Checkboxes and a bulk action bar (Retry, Cancel) for days when a dependency outage fails ten items at once.</li>
+      <li>Group-level actions: new item from this workflow, retry all failed in the group.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Mobile</h3>
+    <ul>
+      <li>Filter chips scroll horizontally; groups are accordions with a one-line summary, so a collapsed screen is a health overview.</li>
+      <li>Long-press (tap ⋯ here) opens an action sheet; there is no bulk selection on mobile.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Trade-offs</h3>
+    <ul>
+      <li>Strongest for many items across a few workflows; weaker for "what should I do next?", because urgency is split across groups.</li>
+      <li>Bulk retry and cancel are <span class="new">new</span> APIs.</li>
+    </ul>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+  const b = window.board
+  const stateOf = { needsYou: 'Needs you', failed: 'Failed', underWay: 'Under way', notStarted: 'Not started' }
+  const items = Object.keys(stateOf).flatMap((k) => b[k].map((i) => ({ ...i, state: k })))
+  const workflows = [...new Set(items.map((i) => i.workflow))]
+  const states = new Set(['needsYou', 'failed'])
+  const collapsed = new Set()
+  const picked = new Set()
+  let sheetFor = null
+
+  const detail = (i) => i.state === 'needsYou' ? (i.gate ? `At gate · ${i.gate}` : 'Worker hold') + ` · ${i.waiting}`
+    : i.state === 'failed' ? `failed ${i.ago} ago` : i.state === 'underWay' ? `${i.step} · ${i.elapsed}` : `queued ${i.queued}`
+  const summary = (wf) => Object.keys(stateOf).map((k) => [k, items.filter((i) => i.workflow === wf && i.state === k).length])
+    .filter(([, n]) => n).map(([k, n]) => `${n} ${stateOf[k].toLowerCase()}`).join(' · ')
+  const visible = (wf) => items.filter((i) => i.workflow === wf && states.has(i.state))
+  const mainAct = (i) => i.state === 'needsYou' ? (i.gate ? 'Approve' : 'Resume') : i.state === 'failed' ? 'Retry' : 'Open'
+
+  const render = () => {
+    document.getElementById('d-facets').innerHTML = `
+      <div class="section-h" style="padding-left:0">State</div>
+      ${Object.entries(stateOf).map(([k, l]) => `<label><input type="checkbox" data-state="${k}" ${states.has(k) ? 'checked' : ''}/>${l}<span class="count">${b[k].length}</span></label>`).join('')}
+      <div class="section-h" style="padding-left:0">Workflow</div>
+      ${workflows.map((w) => `<label><input type="checkbox" checked/>${esc(w)}</label>`).join('')}
+      <div class="section-h" style="padding-left:0">Project</div>
+      <label><input type="checkbox" checked/>bifrost</label><label><input type="checkbox" checked/>clanker</label>
+      <div class="section-h" style="padding-left:0">Saved views</div>
+      <button class="ghost" style="text-align:left">My urgent</button><button class="ghost" style="text-align:left">PR pipeline</button>`
+
+    document.getElementById('d-groups').innerHTML = workflows.map((wf) => {
+      const rows = visible(wf)
+      const shut = collapsed.has(wf)
+      return `<div class="grp"><div class="grp-h" data-collapse="${esc(wf)}">
+          <span>${shut ? '▸' : '▾'}</span><b>${esc(wf)}</b><span class="sum">${summary(wf)}</span><span class="spacer" style="flex:1"></span>
+          ${items.some((i) => i.workflow === wf && i.state === 'failed') ? '<button data-act="Retry all failed">Retry failed</button>' : ''}
+          <button data-act="New item">+ New</button></div>
+        ${shut ? '' : rows.map((i) => `<div class="it">
+          <input type="checkbox" data-pick="${i.id}" ${picked.has(i.id) ? 'checked' : ''}/>
+          <span class="tag">${stateOf[i.state]}</span><span class="truncate">${esc(i.headline)}</span>
+          <span class="small muted truncate">${esc(detail(i))}</span><span class="mono small muted">${i.id}</span>
+          <span class="row"><button data-act="${mainAct(i)}">${mainAct(i)}</button></span></div>`).join('') || '<div class="it small muted" style="display:block">Nothing matching the filters.</div>'}
+      </div>`
+    }).join('')
+    document.getElementById('d-selcount').textContent = picked.size ? `${picked.size} selected` : ''
+    document.getElementById('d-bulk-retry').disabled = !picked.size
+    document.getElementById('d-bulk-cancel').disabled = !picked.size
+
+    document.getElementById('m-chips').innerHTML = Object.entries(stateOf).map(([k, l]) =>
+      `<button aria-pressed="${states.has(k)}" data-state="${k}">${l} ${b[k].length}</button>`).join('')
+    document.getElementById('m-groups').innerHTML = workflows.map((wf) => {
+      const shut = collapsed.has(wf)
+      return `<div class="m-grp-h" data-collapse="${esc(wf)}"><span>${shut ? '▸' : '▾'}</span><div class="grow"><b>${esc(wf)}</b><div class="small muted">${summary(wf)}</div></div></div>
+        ${shut ? '' : visible(wf).map((i) => `<div class="m-it"><div class="grow"><div class="truncate">${esc(i.headline)}</div><div class="small muted">${esc(detail(i))}</div></div>
+          <button class="ghost" data-sheet="${i.id}">⋯</button></div>`).join('')}`
+    }).join('')
+    const sheet = document.getElementById('m-sheet')
+    const s = items.find((i) => i.id === sheetFor)
+    sheet.className = `sheet ${s ? 'open' : ''}`
+    sheet.innerHTML = s ? `<b>${esc(s.headline)}</b><div class="small muted">${esc(detail(s))}</div>
+      <button class="primary" data-act="${mainAct(s)}">${mainAct(s)}</button><button>Open run</button><button data-act="Cancel">Cancel work item</button><button class="ghost" data-close>Close</button>` : ''
+  }
+
+  document.body.addEventListener('click', (e) => {
+    const t = e.target
+    if (!t.closest('.desktop, .mobile')) return
+    if (t.closest('[data-act]')) { toast(document.getElementById('mobile'), `${t.closest('[data-act]').dataset.act} ✓`); sheetFor = null }
+    else if (t.closest('[data-state]')) { const k = t.closest('[data-state]').dataset.state; states.has(k) ? states.delete(k) : states.add(k) }
+    else if (t.closest('[data-pick]')) { const id = t.closest('[data-pick]').dataset.pick; picked.has(id) ? picked.delete(id) : picked.add(id) }
+    else if (t.closest('[data-sheet]')) sheetFor = t.closest('[data-sheet]').dataset.sheet
+    else if (t.closest('[data-close]')) sheetFor = null
+    else if (t.closest('[data-collapse]')) { const w = t.closest('[data-collapse]').dataset.collapse; collapsed.has(w) ? collapsed.delete(w) : collapsed.add(w) }
+    else return
+    render()
+  })
+  render()
+</script>
+</body>
+</html>

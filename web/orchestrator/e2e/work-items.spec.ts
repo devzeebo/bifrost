@@ -8,7 +8,7 @@ const failedId = '55555555-5555-5555-5555-555555555555'
 const canceledId = '66666666-6666-6666-6666-666666666666'
 const holderId = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'
 
-test('board columns show work items by status', async ({ page }) => {
+test('board sections group work by what the operator should do', async ({ page }) => {
   await fulfillBoard(page, {
     pending: [{ id: pendingId, status: 'pending', holderId: null }],
     active: [
@@ -22,12 +22,14 @@ test('board columns show work items by status', async ({ page }) => {
     ],
   })
   await page.goto('/work-items')
-  await expect(page.getByText('Pending', { exact: true })).toBeVisible()
-  await expect(page.getByText('11111111')).toBeVisible()
-  await expect(page.getByText('22222222')).toBeVisible()
-  await expect(page.getByText('33333333')).toBeVisible()
+  const section = (name: string) => page.getByRole('region', { name })
+  await expect(section('Needs you').getByText('22222222')).toBeVisible()
+  await expect(section('Failed').getByText('55555555')).toBeVisible()
+  await expect(section('Under way').getByText('33333333')).toBeVisible()
+  await expect(section('Not started').getByText('11111111')).toBeVisible()
+  await expect(page.getByText('44444444')).toHaveCount(0)
+  await page.getByRole('button', { name: /Finished/ }).click()
   await expect(page.getByText('44444444')).toBeVisible()
-  await expect(page.getByText('55555555')).toBeVisible()
   await expect(page.getByText('66666666')).toHaveCount(0)
 })
 
@@ -40,7 +42,7 @@ test('canceled subtab shows canceled items', async ({ page }) => {
   await page.goto('/work-items')
   await page.getByRole('button', { name: 'Canceled' }).click()
   await expect(page.getByText('66666666')).toBeVisible()
-  await expect(page.getByText('In progress')).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Needs you' })).toHaveCount(0)
 })
 
 const fulfillBoard = async (

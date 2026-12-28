@@ -1,51 +1,18 @@
 import { useEffect, useState } from 'react'
 import { pollIntervalMs } from '../status/freshness'
 import { fetchActiveWorkItems } from './activeWorkItems'
+import { bucketCockpit, emptyCockpit, type CockpitSections } from './cockpit'
 import { hideTrackedWorkItem } from './hideTrackedWorkItem'
 import { fetchPendingWorkItems } from './pendingWorkItems'
 import { fetchTerminalWorkItems } from './terminalWorkItems'
-import type { TrackedWorkItem } from './types'
+import type { WorkItemSummary } from './types'
 
-export type WorkItemsBoardColumns = {
-  readonly pending: readonly TrackedWorkItem[]
-  readonly paused: readonly TrackedWorkItem[]
-  readonly inProgress: readonly TrackedWorkItem[]
-  readonly done: readonly TrackedWorkItem[]
-  readonly failed: readonly TrackedWorkItem[]
-  readonly canceled: readonly TrackedWorkItem[]
+export type WorkItemsBoardState = CockpitSections & {
+  readonly hideFinished: (item: WorkItemSummary) => Promise<void>
 }
-
-export type WorkItemsBoardState = WorkItemsBoardColumns & {
-  readonly hideDone: (item: TrackedWorkItem) => Promise<void>
-}
-
-const emptyBoard: WorkItemsBoardColumns = {
-  pending: [],
-  paused: [],
-  inProgress: [],
-  done: [],
-  failed: [],
-  canceled: [],
-}
-
-const bucketBoard = (
-  pending: readonly TrackedWorkItem[],
-  active: readonly TrackedWorkItem[],
-  terminal: readonly TrackedWorkItem[],
-  hiddenIds: ReadonlySet<string>,
-): WorkItemsBoardColumns => ({
-  pending,
-  paused: active.filter((item) => item.status === 'needs-attention'),
-  inProgress: active.filter(
-    (item) => item.status === 'claimed' || item.status === 'running' || item.status === 'executing',
-  ),
-  done: terminal.filter((item) => item.status === 'succeeded' && !hiddenIds.has(item.id)),
-  failed: terminal.filter((item) => item.status === 'failed'),
-  canceled: terminal.filter((item) => item.status === 'canceled'),
-})
 
 export const useWorkItemsBoard = (): WorkItemsBoardState => {
-  const [board, setBoard] = useState<WorkItemsBoardColumns>(emptyBoard)
+  const [board, setBoard] = useState<CockpitSections>(emptyCockpit)
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set())
 
   useEffect(() => {
@@ -54,19 +21,19 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
     const poll = async (): Promise<void> => {
       try {
         const [pending, active, terminal] = await Promise.all([
-          fetchPendingWorkItems().catch(() => [] as readonly TrackedWorkItem[]),
-          fetchActiveWorkItems().catch(() => [] as readonly TrackedWorkItem[]),
-          fetchTerminalWorkItems().catch(() => [] as readonly TrackedWorkItem[]),
+          fetchPendingWorkItems().catch(() => [] as readonly WorkItemSummary[]),
+          fetchActiveWorkItems().catch(() => [] as readonly WorkItemSummary[]),
+          fetchTerminalWorkItems().catch(() => [] as readonly WorkItemSummary[]),
         ])
         if (cancelled) {
           return
         }
-        setBoard(bucketBoard(pending, active, terminal, hiddenIds))
+        setBoard(bucketCockpit(pending, active, terminal, hiddenIds))
       } catch {
         if (cancelled) {
           return
         }
-        setBoard(emptyBoard)
+        setBoard(emptyCockpit)
       }
     }
 
@@ -81,11 +48,11 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
     }
   }, [hiddenIds])
 
-  const hideDone = async (item: TrackedWorkItem): Promise<void> => {
+  const hideFinished = async (item: WorkItemSummary): Promise<void> => {
     setHiddenIds((previous) => new Set([...previous, item.id]))
     setBoard((previous) => ({
       ...previous,
-      done: previous.done.filter((entry) => entry.id !== item.id),
+      finished: previous.finished.filter((entry) => entry.id !== item.id),
     }))
     try {
       await hideTrackedWorkItem({ id: item.id, status: item.status })
@@ -97,11 +64,11 @@ export const useWorkItemsBoard = (): WorkItemsBoardState => {
       })
       setBoard((previous) => ({
         ...previous,
-        done: [...previous.done, item],
+        finished: [...previous.finished, item],
       }))
       throw error
     }
   }
 
-  return { ...board, hideDone }
+  return { ...board, hideFinished }
 }

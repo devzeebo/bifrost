@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -19,6 +20,17 @@ public static class DelegateNodeDefaults
     public const string DescriptionKey = "description";
     public const string InputTransformersKey = "inputTransformers";
     public const string OutputTransformerKey = "outputTransformer";
+    public const string GateBodyKey = "body";
+    public const string GatePollIntervalKey = "pollIntervalSeconds";
+    public const int DefaultGatePollIntervalSeconds = 1;
+    public const int MaxGatePollIntervalSeconds = 3600;
+    public const string GateName = "Gate";
+
+    public const string DefaultGateBody = """
+        export async function handler({ inputs }) {
+          return { ready: true }
+        }
+        """;
 
     /// <summary>
     /// The work item a delegate node hands to <c>CreateAttachedWorkItem</c>, wrapping data in the
@@ -122,6 +134,44 @@ public static class DelegateNodeDefaults
             },
         };
 
+    public static DelegateWorkflowNode CreateGateNode(
+        string body = DefaultGateBody,
+        Guid? nodeId = null,
+        Guid? inputPortId = null,
+        Guid? outputPortId = null,
+        double x = 320,
+        double y = 40
+    ) =>
+        new()
+        {
+            Id = nodeId ?? Guid.NewGuid(),
+            Name = GateName,
+            Position = new DelegateNodePosition { X = x, Y = y },
+            Inputs =
+            [
+                new DelegateWorkflowPort
+                {
+                    Id = inputPortId ?? Guid.NewGuid(),
+                    Name = InputPortBaseName,
+                    Schema = UnknownSchema,
+                },
+            ],
+            Outputs =
+            [
+                new DelegateWorkflowPort
+                {
+                    Id = outputPortId ?? Guid.NewGuid(),
+                    Name = OutputPortName,
+                    Schema = UnknownSchema,
+                },
+            ],
+            Definition = new DelegateNodeDefinition
+            {
+                Style = DelegateNodeStyle.Gate,
+                Spec = new JsonObject { [GateBodyKey] = body },
+            },
+        };
+
     public static bool IsWorkItemInput(DelegateWorkflowNode node) =>
         node.Definition?.Style == DelegateNodeStyle.WorkItemInput;
 
@@ -130,6 +180,32 @@ public static class DelegateNodeDefaults
 
     public static bool IsOutput(DelegateWorkflowNode node) =>
         node.Definition?.Style == DelegateNodeStyle.Output;
+
+    public static bool IsGate(DelegateWorkflowNode node) =>
+        node.Definition?.Style == DelegateNodeStyle.Gate;
+
+    public static string? ReadGateBody(DelegateWorkflowNode node) => ReadString(node, GateBodyKey);
+
+    /// <summary>Seconds between gate script runs while it is not ready; defaults to one second.</summary>
+    public static TimeSpan ReadGatePollInterval(DelegateWorkflowNode node) =>
+        TimeSpan.FromSeconds(
+            node.Definition?.Spec is JsonObject spec
+            && spec[GatePollIntervalKey] is JsonValue value
+            && value.GetValueKind() == JsonValueKind.Number
+            && int.TryParse(value.ToJsonString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
+            && seconds is >= 1 and <= MaxGatePollIntervalSeconds
+                ? seconds
+                : DefaultGatePollIntervalSeconds
+        );
+
+    /// <summary>
+    /// Key that names a node as a routing candidate: <c>output</c>, a gate's node id, or an
+    /// execute-workflow node's workflow id.
+    /// </summary>
+    public static string CandidateKey(DelegateWorkflowNode node) =>
+        IsOutput(node) ? DelegateNodeStyle.Output
+        : IsGate(node) ? node.Id.ToString("D")
+        : ReadWorkflowId(node)?.ToString("D") ?? node.Id.ToString("D");
 
     public static Guid? ReadWorkflowId(DelegateWorkflowNode node) =>
         ReadString(node, WorkflowIdKey) is { } raw && Guid.TryParse(raw, out var id) ? id : null;

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { CanceledWorkItems } from '../components/organisms/CanceledWorkItems'
 import { CreateWorkflowWorkItemForm } from '../components/organisms/CreateWorkflowWorkItemForm'
-import { WorkItemsBoard } from '../components/organisms/WorkItemsBoard'
+import { WorkItemsCockpit } from '../components/organisms/WorkItemsCockpit'
 import { PageLayout } from '../components/templates/PageLayout'
 import { useWorkItemsBoard } from '../workItems/useWorkItemsBoard'
 
@@ -78,14 +78,7 @@ const WorkItemsPage = () => {
         </p>
       ) : null}
       {tab === 'board' ? (
-        <WorkItemsBoard
-          pending={board.pending}
-          paused={board.paused}
-          inProgress={board.inProgress}
-          done={board.done}
-          failed={board.failed}
-          onHideDone={board.hideDone}
-        />
+        <WorkItemsCockpit {...board} onHideFinished={board.hideFinished} />
       ) : (
         <CanceledWorkItems items={board.canceled} />
       )}

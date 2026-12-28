@@ -11,7 +11,10 @@ using Shouldly;
 using AdvanceDelegateWorkflowExecution = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.AdvanceDelegateWorkflowExecution;
 using AdvanceDelegateWorkflowExecutionHandler = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.AdvanceDelegateWorkflowExecutionHandler;
 using DelegateExecutionOptions = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.DelegateExecutionOptions;
+using DelegateGateResult = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.DelegateGateResult;
 using DelegateWorkflowSnapshot = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.DelegateWorkflowSnapshot;
+using IDelegateAdvanceScheduler = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.IDelegateAdvanceScheduler;
+using IDelegateGateScriptRunner = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.IDelegateGateScriptRunner;
 using IDelegateWorkflowRouter = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.IDelegateWorkflowRouter;
 using INodeTransformerRunner = DelegateWorkflow::Bifrost.DelegateWorkflow.Execution.INodeTransformerRunner;
 using ISubWorkflowCatalog = DelegateWorkflow::Bifrost.DelegateWorkflow.ValueObjects.ISubWorkflowCatalog;
@@ -275,6 +278,301 @@ public class AdvanceDelegateWorkflowExecutionTests
         run.Bus.Scheduled.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task a_gate_that_is_not_ready_waits_and_polls_again()
+    {
+        var run = new Run(Gated());
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, null));
+
+        await run.Advance();
+
+        run.Bus.Scheduled.ShouldBeEmpty();
+        run.Scheduler.Scheduled.ShouldBe([(run.RootId, AdvanceDelegateWorkflowExecutionHandler.GatePollInterval)]);
+        run.State.ActiveKind.ShouldBe(DelegateExecutionState.Kinds.Gate);
+        run.State.ActiveSubWorkItemId.ShouldBeNull();
+        run.Gates.Calls.Single()["in"]!["data"]!["pr"]!.GetValue<int>().ShouldBe(1);
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Executing);
+    }
+
+    [Fact]
+    public async Task a_ready_gate_passes_the_incoming_value_through_and_continues()
+    {
+        var run = new Run(Gated());
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, null));
+
+        await run.Advance();
+        await run.Advance();
+
+        run.Gates.Calls.Count.ShouldBe(2);
+        run.Bus.Scheduled.Single().WorkflowId.ShouldBe(ReviewWorkflowId);
+        run.Bus.Scheduled.Single().Data["pr"]!.GetValue<int>().ShouldBe(1);
+        var step = run.State.Steps.Single();
+        step.Kind.ShouldBe(DelegateExecutionState.Kinds.Gate);
+        step.NodeName.ShouldBe(DelegateNodeDefaults.GateName);
+        step.SubWorkItemId.ShouldBeNull();
+        step.Output!["data"]!["pr"]!.GetValue<int>().ShouldBe(1);
+        run.State.ActiveKind.ShouldBe(DelegateExecutionState.Kinds.Workflow);
+    }
+
+    [Fact]
+    public async Task a_ready_gate_forwards_the_value_it_sets_on_its_output()
+    {
+        var run = new Run(Gated());
+        run.Gates.Answers.Enqueue(
+            new DelegateGateResult(
+                true,
+                new JsonObject { ["out"] = new JsonObject { ["data"] = new JsonObject { ["pr"] = 42 } } },
+                null
+            )
+        );
+
+        await run.Advance();
+
+        run.Scheduler.Scheduled.ShouldBeEmpty();
+        run.Bus.Scheduled.Single().Data["pr"]!.GetValue<int>().ShouldBe(42);
+        run.State.Steps.Single().Output!["data"]!["pr"]!.GetValue<int>().ShouldBe(42);
+    }
+
+    [Fact]
+    public async Task a_failing_gate_script_fails_the_root()
+    {
+        var run = new Run(Gated());
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, "gate script failed: nope"));
+
+        await run.Advance();
+
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Failed);
+        run.Bus.FailReasons.Single().ShouldContain("nope");
+        run.Scheduler.Scheduled.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task a_waiting_gate_announces_the_stop_once_and_the_clear_when_it_opens()
+    {
+        var run = new Run(Gated());
+        var gateId = run.Graph.Nodes.Single(DelegateNodeDefaults.IsGate).Id;
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, null));
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, null));
+
+        await run.Advance();
+        await run.Advance();
+
+        var stopped = run.Bus.Published.OfType<WorkItemStoppedAtGate>().Single();
+        stopped.WorkItemId.ShouldBe(run.RootId);
+        stopped.GateNodeId.ShouldBe(gateId);
+        stopped.GateName.ShouldBe(DelegateNodeDefaults.GateName);
+        run.Bus.Published.OfType<WorkItemGateCleared>().ShouldBeEmpty();
+
+        await run.Advance();
+
+        var cleared = run.Bus.Published.OfType<WorkItemGateCleared>().Single();
+        cleared.WorkItemId.ShouldBe(run.RootId);
+        cleared.GateNodeId.ShouldBe(gateId);
+    }
+
+    [Fact]
+    public async Task a_gate_that_opens_immediately_announces_no_stop()
+    {
+        var run = new Run(Gated());
+
+        await run.Advance();
+
+        run.Bus.Published.OfType<WorkItemStoppedAtGate>().ShouldBeEmpty();
+        run.Bus.Published.OfType<WorkItemGateCleared>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task each_step_announces_its_progress()
+    {
+        var run = new Run(Gated());
+
+        await run.Advance();
+
+        run.Bus.Published.OfType<WorkItemProgressed>()
+            .Select(p => (p.WorkItemId, p.StepIndex, p.StepName))
+            .ShouldBe([(run.RootId, 0, DelegateNodeDefaults.GateName), (run.RootId, 1, "review")]);
+    }
+
+    [Fact]
+    public async Task a_gate_with_several_edges_asks_the_router()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var review = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "review");
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var run = new Run(
+            new Graph(
+                [entry, gate, review, output],
+                [
+                    DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                    DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, review.Inputs[0].Id),
+                    DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, output.Inputs[0].Id),
+                ]
+            )
+        );
+        run.Router.Answers.Enqueue(DelegateNodeStyle.Output);
+
+        await run.Advance();
+
+        run.Router.Requests.Single().Candidates.Select(c => c.Key).ShouldBe([ReviewWorkflowId.ToString("D"), DelegateNodeStyle.Output]);
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Succeeded);
+        run.State.Steps.Select(s => s.Kind).ShouldBe([DelegateExecutionState.Kinds.Gate, null]);
+    }
+
+    [Fact]
+    public async Task routing_to_a_gate_uses_its_node_id_as_the_candidate_key()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var output = DelegateNodeDefaults.CreateOutputNode() with
+        {
+            Inputs =
+            [
+                new DelegateWorkflowPort { Id = Guid.NewGuid(), Name = "in", Schema = "unknown" },
+                new DelegateWorkflowPort { Id = Guid.NewGuid(), Name = "in2", Schema = "unknown" },
+            ],
+        };
+        var run = new Run(
+            new Graph(
+                [entry, gate, output],
+                [
+                    DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                    DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, output.Inputs[0].Id),
+                    DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, output.Inputs[1].Id),
+                ]
+            )
+        );
+        run.Router.Answers.Enqueue(gate.Id.ToString("D"));
+
+        await run.Advance();
+
+        run.Router.Requests.Single().Candidates.Select(c => c.Key).ShouldBe([gate.Id.ToString("D"), DelegateNodeStyle.Output]);
+        run.State.Steps[0].Decision!.Workflow.ShouldBe(gate.Id.ToString("D"));
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Succeeded);
+    }
+
+    [Fact]
+    public async Task gate_passes_count_toward_max_steps()
+    {
+        var run = new Run(Gated(), maxSteps: 1);
+
+        await run.Advance();
+
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Failed);
+        run.Bus.FailReasons.Single().ShouldContain("limit of 1 steps");
+        run.Bus.Scheduled.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task a_waiting_gate_rechecks_after_its_own_poll_interval()
+    {
+        var graph = Gated();
+        var gate = graph.Nodes.Single(DelegateNodeDefaults.IsGate);
+        var run = new Run(graph.WithNode(WithSpec(gate, spec => spec[DelegateNodeDefaults.GatePollIntervalKey] = 60)));
+        run.Gates.Answers.Enqueue(new DelegateGateResult(false, null, null));
+
+        await run.Advance();
+
+        run.Scheduler.Scheduled.ShouldBe([(run.RootId, TimeSpan.FromSeconds(60))]);
+    }
+
+    [Fact]
+    public async Task a_gate_can_force_its_next_node_by_name()
+    {
+        var (graph, _, _) = Branching();
+        var run = new Run(graph);
+        run.Gates.Answers.Enqueue(new DelegateGateResult(true, null, null) { Navigate = "FIX" });
+
+        await run.Advance();
+
+        run.Router.Requests.ShouldBeEmpty();
+        run.Bus.Scheduled.Single().WorkflowId.ShouldBe(FixWorkflowId);
+        run.State.NextRoute.ShouldBeNull();
+        var decision = run.State.ActiveDecision.ShouldNotBeNull();
+        decision.Forced.ShouldBeTrue();
+        decision.Workflow.ShouldBe(FixWorkflowId.ToString("D"));
+        decision.Reasoning.ShouldBe("Gate 'Gate' navigated to 'fix'.");
+    }
+
+    [Fact]
+    public async Task a_gate_can_force_its_next_node_by_id()
+    {
+        var (graph, _, output) = Branching();
+        var run = new Run(graph);
+        run.Gates.Answers.Enqueue(new DelegateGateResult(true, null, null) { Navigate = output.Id.ToString("D") });
+
+        await run.Advance();
+
+        run.Router.Requests.ShouldBeEmpty();
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Succeeded);
+        run.State.Steps[^1].Decision!.Forced.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task a_deciding_gate_limits_the_router_to_its_allowed_targets()
+    {
+        var (graph, _, output) = Branching();
+        var run = new Run(graph);
+        run.Gates.Answers.Enqueue(
+            new DelegateGateResult(true, null, null)
+            {
+                Navigate = DelegateGateResult.DecideNavigation,
+                Allowed = ["fix", output.Id.ToString("D")],
+            }
+        );
+        run.Router.Answers.Enqueue(DelegateNodeStyle.Output);
+
+        await run.Advance();
+
+        run.Router.Requests.Single().Candidates.Select(c => c.Key).ShouldBe([FixWorkflowId.ToString("D"), DelegateNodeStyle.Output]);
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Succeeded);
+        run.State.Steps[^1].Decision!.Forced.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task a_deciding_gate_with_one_allowed_target_navigates_directly()
+    {
+        var (graph, _, _) = Branching();
+        var run = new Run(graph);
+        run.Gates.Answers.Enqueue(
+            new DelegateGateResult(true, null, null) { Navigate = DelegateGateResult.DecideNavigation, Allowed = ["review"] }
+        );
+
+        await run.Advance();
+
+        run.Router.Requests.ShouldBeEmpty();
+        run.Bus.Scheduled.Single().WorkflowId.ShouldBe(ReviewWorkflowId);
+        run.State.ActiveDecision!.Forced.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task navigating_to_an_unconnected_node_fails_the_root()
+    {
+        var (graph, _, _) = Branching();
+        var run = new Run(graph);
+        run.Gates.Answers.Enqueue(new DelegateGateResult(true, null, null) { Navigate = "deploy" });
+
+        await run.Advance();
+
+        run.Bus.Statuses[run.RootId].ShouldBe(TrackedWorkItemStatuses.Failed);
+        run.Bus.FailReasons.Single().ShouldContain("'deploy' is not a connected target");
+        run.Router.Requests.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task a_gate_without_navigate_routes_as_usual()
+    {
+        var (graph, _, _) = Branching();
+        var run = new Run(graph);
+        run.Router.Answers.Enqueue(ReviewWorkflowId.ToString("D"));
+
+        await run.Advance();
+
+        run.Router.Requests.Single().Candidates.Count.ShouldBe(3);
+        run.Bus.Scheduled.Single().WorkflowId.ShouldBe(ReviewWorkflowId);
+        run.State.ActiveDecision!.Forced.ShouldBeFalse();
+    }
+
     internal sealed record Graph(
         IReadOnlyList<DelegateWorkflowNode> Nodes,
         IReadOnlyList<DelegateWorkflowConnection> Connections
@@ -299,6 +597,45 @@ public class AdvanceDelegateWorkflowExecutionTests
         );
     }
 
+    /// <summary>entry → gate → review → output.</summary>
+    static Graph Gated()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var review = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "review");
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        return new Graph(
+            [entry, gate, review, output],
+            [
+                DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, review.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(review.Outputs[0].Id, output.Inputs[0].Id),
+            ]
+        );
+    }
+
+    /// <summary>entry → gate → (review | fix | output); review and fix → output.</summary>
+    static (Graph Graph, DelegateWorkflowNode Gate, DelegateWorkflowNode Output) Branching()
+    {
+        var entry = DelegateNodeDefaults.CreateWorkItemInputNode();
+        var gate = DelegateNodeDefaults.CreateGateNode();
+        var review = DelegateNodeDefaults.CreateExecuteWorkflowNode(ReviewWorkflowId, "review");
+        var fix = DelegateNodeDefaults.CreateExecuteWorkflowNode(FixWorkflowId, "fix");
+        var output = DelegateNodeDefaults.CreateOutputNode();
+        var graph = new Graph(
+            [entry, gate, review, fix, output],
+            [
+                DelegateWorkflowGraphValidationTests.Conn(entry.Outputs[0].Id, gate.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, review.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, fix.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(gate.Outputs[0].Id, output.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(review.Outputs[0].Id, output.Inputs[0].Id),
+                DelegateWorkflowGraphValidationTests.Conn(fix.Outputs[0].Id, output.Inputs[0].Id),
+            ]
+        );
+        return (graph, gate, output);
+    }
+
     static Graph ReviewLoop()
     {
         var loop = DelegateWorkflowGraphValidationTests.ReviewLoop();
@@ -315,10 +652,13 @@ public class AdvanceDelegateWorkflowExecutionTests
     sealed class Run
     {
         public Guid RootId { get; } = Guid.NewGuid();
+        public Graph Graph { get; }
         public FakeBus Bus { get; } = new();
         public FakeRouter Router { get; } = new();
         public FakeTransformers Transformers { get; } = new();
         public FakeCatalog Catalog { get; } = new();
+        public FakeGates Gates { get; } = new();
+        public FakeScheduler Scheduler { get; } = new();
         public JsonObject RootMetadata => Bus.Ledgers[RootId].Metadata;
         public DelegateExecutionState State => DelegateExecutionState.TryRead(RootMetadata)!;
 
@@ -331,6 +671,8 @@ public class AdvanceDelegateWorkflowExecutionTests
                 Transformers,
                 Router,
                 Catalog,
+                Gates,
+                Scheduler,
                 Options.Create(new DelegateExecutionOptions { MaxSteps = _maxSteps })
             );
 
@@ -349,6 +691,7 @@ public class AdvanceDelegateWorkflowExecutionTests
         public Run(Graph graph, string? workspace = null, int maxSteps = 50)
         {
             _maxSteps = maxSteps;
+            Graph = graph;
             var snapshot = new DelegateWorkflowSnapshot
             {
                 Id = Guid.NewGuid(),
@@ -434,8 +777,13 @@ public class AdvanceDelegateWorkflowExecutionTests
             return Task.FromResult((TResponse)response);
         }
 
-        public Task Publish<TEvent>(TEvent @event, CancellationToken cancellationToken = default) =>
-            Task.CompletedTask;
+        public List<object> Published { get; } = [];
+
+        public Task Publish<TEvent>(TEvent @event, CancellationToken cancellationToken = default)
+        {
+            Published.Add(@event!);
+            return Task.CompletedTask;
+        }
 
         void Transition(Guid id, string expected, string next)
         {
@@ -507,6 +855,33 @@ public class AdvanceDelegateWorkflowExecutionTests
             string? workspace,
             CancellationToken cancellationToken = default
         ) => Task.FromResult(new TransformerResult(Output(output, input, portName, workspace), null));
+    }
+
+    sealed class FakeGates : IDelegateGateScriptRunner
+    {
+        public Queue<DelegateGateResult> Answers { get; } = new();
+        public List<JsonObject> Calls { get; } = [];
+
+        public Task<DelegateGateResult> Run(
+            string body,
+            JsonObject inputs,
+            CancellationToken cancellationToken = default
+        )
+        {
+            Calls.Add(inputs.DeepClone().AsObject());
+            return Task.FromResult(Answers.Count > 0 ? Answers.Dequeue() : new DelegateGateResult(true, null, null));
+        }
+    }
+
+    sealed class FakeScheduler : IDelegateAdvanceScheduler
+    {
+        public List<(Guid RootId, TimeSpan Delay)> Scheduled { get; } = [];
+
+        public Task Schedule(AdvanceDelegateWorkflowExecution message, TimeSpan delay)
+        {
+            Scheduled.Add((message.RootWorkItemId, delay));
+            return Task.CompletedTask;
+        }
     }
 
     sealed class FakeCatalog : ISubWorkflowCatalog

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>3 · Sectioned cockpit, refined</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  .gauges { display: flex; gap: 6px; padding: 8px 16px; border-bottom: 1px solid #999; position: sticky; top: 0; background: #fff; z-index: 2; }
+  .gauges button { display: flex; gap: 6px; align-items: baseline; }
+  .gauges b { font-size: 16px; }
+  .sec { border-left: 3px solid #ccc; margin: 14px 16px; padding-left: 12px; }
+  .sec.lit { border-left-color: #222; }
+  .sec h4 { margin: 0 0 8px; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; display: flex; gap: 10px; align-items: center; }
+  .r { border: 1px solid #ccc; margin-bottom: 6px; }
+  .r .line { display: grid; align-items: center; gap: 12px; padding: 8px 12px; }
+  .r .more { border-top: 1px dashed #ccc; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .d-needs .line { grid-template-columns: 150px 1fr 90px auto; }
+  .d-failed .line { grid-template-columns: 20px 1fr 260px 90px auto; }
+  .tbl { width: 100%; border-collapse: collapse; }
+  .tbl td, .tbl th { text-align: left; padding: 5px 8px; border-bottom: 1px solid #eee; font-weight: normal; }
+  .tbl th { font-size: 11px; color: #777; text-transform: uppercase; letter-spacing: 0.08em; }
+  .chiplist { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+  .bulk { display: flex; gap: 8px; align-items: center; padding: 6px 10px; background: #f0f0f0; margin-bottom: 6px; }
+  .m-gauges { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-bottom: 1px solid #999; }
+  .m-gauges button { white-space: nowrap; }
+  .m-sec { padding: 6px 12px 10px; border-bottom: 1px solid #ddd; }
+  .m-row { border: 1px solid #ccc; margin: 6px 0; }
+  .m-row .line { padding: 10px 12px; display: flex; gap: 10px; align-items: center; }
+  .m-row .more { border-top: 1px dashed #ccc; padding: 10px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .m-row .more button { padding: 10px 0; }
+  .fab { position: absolute; right: 18px; bottom: 22px; width: 56px; height: 56px; border-radius: 50%; font-size: 24px; background: #222; color: #fff; border: 0; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>3 · Sectioned cockpit, refined</h1>
+  <span class="muted">Today's stacked sections, with actions moved onto the rows.</span>
+  <nav><a href="2-focus-queue.html">← Prev</a><a href="index.html">All mockups</a><a href="4-workflow-lanes.html">Next →</a></nav>
+</header>
+
+<div class="stage">
+  <div>
+    <div class="frame-label">Desktop · 1200 wide</div>
+    <div class="desktop">
+      <div class="appbar"><span class="title">Work items</span><span class="spacer"></span><button class="ghost">Canceled</button><button>+ New work item</button></div>
+      <div class="scroll" id="d-root"></div>
+    </div>
+  </div>
+  <div>
+    <div class="frame-label">Mobile · 390 wide</div>
+    <div class="mobile" id="mobile">
+      <div class="statusbar">9:41</div>
+      <div class="appbar"><span class="title">Work items</span><span class="spacer"></span><button class="ghost">⋯</button></div>
+      <div class="m-gauges" id="m-gauges"></div>
+      <div class="scroll" id="m-root"></div>
+      <button class="fab" title="New work item">+</button>
+      <div class="toast"></div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Why this shape</h2>
+  <div>
+    <h3>Idea</h3>
+    <ul>
+      <li>Keeps what we just built (sections by priority, status strip) but stops making every action a trip to the detail page.</li>
+      <li>Rows expand in place to show the ask and the actions. Failed items can be selected for bulk Retry or Dismiss.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Desktop</h3>
+    <ul>
+      <li>The status strip stays pinned while scrolling and jumps to sections.</li>
+      <li>Under way becomes a dense table (step and elapsed time scan well in columns); Not started is chips.</li>
+      <li>Finished stays collapsed with Hide and Hide all.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Mobile</h3>
+    <ul>
+      <li>The strip becomes a horizontally scrolling row of counts that jump to sections.</li>
+      <li>Each section shows its top 3, then "Show all N", so Under way can't bury Not started.</li>
+      <li>Tap a row to expand two large buttons; a floating + creates work.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Trade-offs</h3>
+    <ul>
+      <li>Lowest-risk change from today; least opinionated about workflow.</li>
+      <li>Still a long scroll on a busy day; relies on the strip to navigate.</li>
+    </ul>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+  const b = window.board
+  const open = new Set()
+  const picked = new Set()
+  const mShowAll = new Set()
+  let finishedOpen = false
+
+  const needsLabel = (i) => i.gate ? `At gate · ${i.gate}` : 'Worker hold'
+  const needsActs = (i) => i.gate ? ['Approve', 'Send back'] : ['Reply & resume', 'Release']
+
+  const renderDesktop = () => {
+    const g = [['Need you', b.needsYou.length], ['Failed', b.failed.length], ['Under way', b.underWay.length], ['Not started', b.notStarted.length], ['Finished', b.finished.length]]
+    document.getElementById('d-root').innerHTML = `
+      <div class="gauges">${g.map(([l, n]) => `<button><b>${n}</b>${l}</button>`).join('')}</div>
+
+      <div class="sec lit d-needs"><h4>Needs you <span>${b.needsYou.length}</span></h4>
+        ${b.needsYou.map((i) => `<div class="r">
+          <div class="line" data-toggle="${i.id}">
+            <span class="small">${needsLabel(i)}</span>
+            <span class="col"><span class="truncate">${esc(i.headline)}</span><span class="small muted">${esc(i.workflow)}${i.child ? ` › ${esc(i.child)}` : ''}</span></span>
+            <span class="small muted">waiting ${i.waiting}</span>
+            <span class="row"><button class="primary" data-act="${needsActs(i)[0]}">${needsActs(i)[0]}</button><button>${open.has(i.id) ? '▴' : '▾'}</button></span>
+          </div>
+          ${open.has(i.id) ? `<div class="more"><div>${esc(i.ask)}</div><div class="box hatch" style="height:80px"><span class="small muted">preview</span></div>
+            <textarea rows="2" placeholder="Note (optional)"></textarea>
+            <div class="row"><button class="primary" data-act="${needsActs(i)[0]}">${needsActs(i)[0]}</button><button data-act="${needsActs(i)[1]}">${needsActs(i)[1]}</button><button class="ghost">Open full run</button><span class="new">new</span></div></div>` : ''}
+        </div>`).join('')}
+      </div>
+
+      <div class="sec lit d-failed"><h4>Failed <span>${b.failed.length}</span></h4>
+        ${picked.size ? `<div class="bulk"><span class="small">${picked.size} selected</span><button data-act="Retry ${picked.size}">Retry</button><button data-act="Dismiss ${picked.size}">Dismiss</button><button class="ghost" data-clear>Clear</button></div>` : ''}
+        ${b.failed.map((i) => `<div class="r"><div class="line">
+          <input type="checkbox" data-pick="${i.id}" ${picked.has(i.id) ? 'checked' : ''} />
+          <span class="col"><span class="truncate">${esc(i.headline)}</span><span class="small muted">${esc(i.workflow)}</span></span>
+          <span class="small muted truncate">${esc(i.reason)}</span>
+          <span class="small muted">${i.ago} ago</span>
+          <span class="row"><button data-act="Retry">Retry</button><button class="ghost">Logs</button></span>
+        </div></div>`).join('')}
+      </div>
+
+      <div class="sec"><h4>Under way <span>${b.underWay.length}</span></h4>
+        <table class="tbl"><tr><th>Work item</th><th>Workflow</th><th>Step</th><th>Elapsed</th><th></th></tr>
+        ${b.underWay.map((i) => `<tr><td>${esc(i.headline)}</td><td class="muted">${esc(i.workflow)}</td><td>${esc(i.step)}</td><td class="mono">${i.elapsed}</td><td><button class="ghost">Live log</button></td></tr>`).join('')}</table>
+      </div>
+
+      <div class="sec"><h4>Not started <span>${b.notStarted.length}</span></h4>
+        <div class="chiplist">${b.notStarted.map((i) => `<span class="small">${esc(i.headline)} <span class="muted">· ${i.queued}</span></span>`).join('')}</div>
+      </div>
+
+      <div class="sec"><h4><button class="ghost" data-finished>${finishedOpen ? '▾' : '▸'} Finished ${b.finished.length}</button>${finishedOpen ? '<button>Hide all</button>' : ''}</h4>
+        ${finishedOpen ? b.finished.map((i) => `<div class="row small" style="padding:4px 0"><span class="grow">${esc(i.headline)}</span><span class="muted">${i.ago} ago</span><button>Hide</button></div>`).join('') : ''}
+      </div>`
+  }
+
+  const mSection = (key, title, items, row) => {
+    const all = mShowAll.has(key)
+    const shown = all ? items : items.slice(0, 3)
+    return `<div class="m-sec" id="m-${key}"><div class="section-h" style="padding-left:0">${title} · ${items.length}</div>
+      ${shown.map(row).join('')}
+      ${items.length > 3 ? `<button class="ghost" data-showall="${key}">${all ? 'Show less' : `Show all ${items.length}`}</button>` : ''}</div>`
+  }
+
+  const mRow = (i, meta, acts) => `<div class="m-row"><div class="line" data-toggle="${i.id}">
+      <div class="grow"><div class="truncate">${esc(i.headline)}</div><div class="small muted">${esc(meta)}</div></div><span>${open.has(i.id) ? '▴' : '▾'}</span></div>
+      ${open.has(i.id) ? `<div class="more">${i.ask || i.reason ? `<div class="small" style="grid-column:1/-1">${esc(i.ask || i.reason)}</div>` : ''}
+        ${acts.map((a, n) => `<button class="${n === 0 ? 'primary' : ''}" data-act="${a}">${a}</button>`).join('')}</div>` : ''}</div>`
+
+  const renderMobile = () => {
+    const g = [['needs', 'Need you', b.needsYou.length], ['failed', 'Failed', b.failed.length], ['under', 'Under way', b.underWay.length], ['queued', 'Not started', b.notStarted.length]]
+    document.getElementById('m-gauges').innerHTML = g.map(([k, l, n]) => `<button data-jump="${k}"><b>${n}</b> ${l}</button>`).join('')
+    document.getElementById('m-root').innerHTML =
+      mSection('needs', 'Needs you', b.needsYou, (i) => mRow(i, `${needsLabel(i)} · ${i.waiting}`, [...needsActs(i), 'Open'])) +
+      mSection('failed', 'Failed', b.failed, (i) => mRow(i, `failed ${i.ago} ago`, ['Retry', 'Logs'])) +
+      mSection('under', 'Under way', b.underWay, (i) => mRow(i, `${i.step} · ${i.elapsed}`, ['Live log', 'Cancel'])) +
+      mSection('queued', 'Not started', b.notStarted, (i) => mRow(i, `queued ${i.queued}`, ['Open', 'Cancel'])) +
+      `<div class="m-sec"><button class="ghost">▸ Finished ${b.finished.length}</button></div><div style="height:80px"></div>`
+  }
+
+  document.body.addEventListener('click', (e) => {
+    const t = e.target
+    const frame = t.closest('.desktop, .mobile')
+    if (!frame) return
+    if (t.closest('[data-act]')) { toast(document.getElementById('mobile'), `${t.closest('[data-act]').dataset.act} ✓`); return }
+    if (t.closest('[data-jump]')) { document.getElementById(`m-${t.closest('[data-jump]').dataset.jump}`).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return }
+    if (t.closest('[data-pick]')) { const id = t.closest('[data-pick]').dataset.pick; picked.has(id) ? picked.delete(id) : picked.add(id) }
+    else if (t.closest('[data-clear]')) picked.clear()
+    else if (t.closest('[data-finished]')) finishedOpen = !finishedOpen
+    else if (t.closest('[data-showall]')) { const k = t.closest('[data-showall]').dataset.showall; mShowAll.has(k) ? mShowAll.delete(k) : mShowAll.add(k) }
+    else if (t.closest('[data-toggle]')) { const id = t.closest('[data-toggle]').dataset.toggle; open.has(id) ? open.delete(id) : open.add(id) }
+    else return
+    renderDesktop()
+    renderMobile()
+  })
+  renderDesktop()
+  renderMobile()
+</script>
+</body>
+</html>

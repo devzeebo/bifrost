@@ -37,6 +37,9 @@ public static class ListTerminalTrackedWorkItemsHandler
                     Status = i.Status,
                     HolderId = i.HolderId,
                     CompletedAt = i.CompletedAt,
+                    Title = i.Title,
+                    Subtitle = i.Subtitle,
+                    StatusChangedAt = i.StatusChangedAt,
                 })
                 .ToList(),
         };

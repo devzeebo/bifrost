@@ -17,5 +17,8 @@ public static class ListPendingTrackedWorkItemsApi
         public required Guid Id { get; init; }
         public required string Status { get; init; }
         public Guid? HolderId { get; init; }
+        public string? Title { get; init; }
+        public string? Subtitle { get; init; }
+        public DateTimeOffset? StatusChangedAt { get; init; }
     }
 }

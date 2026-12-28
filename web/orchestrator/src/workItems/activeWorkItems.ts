@@ -1,7 +1,7 @@
-import { parseTrackedWorkItemList, TrackedWorkItemError } from './parse'
-import type { TrackedWorkItem } from './types'
+import { parseWorkItemSummaryList, TrackedWorkItemError } from './parse'
+import type { WorkItemSummary } from './types'
 
-export const fetchActiveWorkItems = async (): Promise<readonly TrackedWorkItem[]> => {
+export const fetchActiveWorkItems = async (): Promise<readonly WorkItemSummary[]> => {
   const response = await fetch('/list-active-tracked-work-items', {
     method: 'QUERY',
     headers: {
@@ -13,5 +13,5 @@ export const fetchActiveWorkItems = async (): Promise<readonly TrackedWorkItem[]
   if (!response.ok) {
     throw new TrackedWorkItemError(`Orchestrator returned ${response.status}`)
   }
-  return parseTrackedWorkItemList(await response.json())
+  return parseWorkItemSummaryList(await response.json())
 }

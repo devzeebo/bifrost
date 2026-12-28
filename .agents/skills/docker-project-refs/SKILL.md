@@ -47,6 +47,7 @@ succeeding does **not** mean the image will build.
 | `net/Domains/Bifrost.Projects/Dockerfile` | Projects |
 | `net/Domains/Bifrost.Secrets/Dockerfile` | Secrets |
 | `net/Domains/Bifrost.WorkerNode/Dockerfile` | WorkerNode |
+| `net/Domains/Bifrost.DelegateWorkflow/Dockerfile` | DelegateWorkflow |
 | `net/Infrastructure/Bifrost.MessageBus.RabbitMq/Dockerfile` | Message bus |
 
 ## Do not

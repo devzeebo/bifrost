@@ -2,8 +2,11 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
 import {
+  createDelegateGateNode,
   createExecuteWorkflowNode,
+  DEFAULT_DELEGATE_GATE_BODY,
   DEFAULT_INPUT_TRANSFORMER,
+  readDelegateGateSpec,
   readExecuteWorkflowSpec,
 } from '../../delegateWorkflows/drawing'
 import type { WorkflowDrawing, WorkflowNode } from '../../workflows/types'
@@ -94,6 +97,57 @@ describe('DelegateWorkflowNodePanel', () => {
     },
   })
 
+  test('a gate shows its script, routing hint, and inherited types', {
+    given: {
+      a_gate_with_a_connected_input,
+    },
+    when: {
+      the_panel_renders,
+    },
+    then: {
+      the_gate_panel_shows_its_script_and_types,
+    },
+  })
+
+  test('editing the gate script and hint writes them to the spec', {
+    given: {
+      a_gate_with_a_connected_input,
+      the_panel_renders,
+    },
+    when: {
+      editing_the_gate_script_and_hint,
+    },
+    then: {
+      on_change_received_the_gate_spec,
+    },
+  })
+
+  test('setting the re-check interval writes it to the spec', {
+    given: {
+      a_gate_with_a_connected_input,
+      the_panel_renders,
+    },
+    when: {
+      setting_the_re_check_interval_to_60,
+    },
+    then: {
+      on_change_received_a_60_second_interval,
+    },
+  })
+
+  test('an out-of-range re-check interval is flagged', {
+    given: {
+      a_gate_with_a_connected_input,
+      the_gate_re_checks_every_0_seconds,
+    },
+    when: {
+      the_panel_renders,
+    },
+    then: {
+      the_interval_problem_is_shown,
+    },
+  })
+
   test('removing a port asks the editor to drop it', {
     given: {
       an_execute_node_with_two_connected_inputs_and_a_spare,
@@ -150,6 +204,24 @@ function an_execute_node_with_a_picked_workflow(this: Context) {
   this.drawing = { ...this.drawing, nodes: [this.node] }
 }
 
+function a_gate_with_a_connected_input(this: Context) {
+  const gate = createDelegateGateNode({ id: 'gate-1', x: 0, y: 0 })
+  this.node = {
+    ...gate,
+    inputs: [
+      { id: 'in-a', name: 'in', schema: '{ pr: number }' },
+      { id: 'in-b', name: 'in2', schema: 'unknown' },
+    ],
+    outputs: [{ ...gate.outputs[0]!, schema: '{ pr: number }' }],
+  }
+  this.drawing = {
+    id: 'dw-1',
+    name: 'Gated',
+    nodes: [this.node],
+    connections: [{ id: 'c1', outputPortId: 'x', inputPortId: 'in-a' }],
+  }
+}
+
 function the_panel_renders(this: Context) {
   render(
     <DelegateWorkflowNodePanel
@@ -174,6 +246,59 @@ function picking_the_review_workflow() {
 
 function removing_the_first_port() {
   fireEvent.click(screen.getAllByRole('button', { name: 'Remove port' })[0]!)
+}
+
+function editing_the_gate_script_and_hint() {
+  fireEvent.change(screen.getByLabelText('Gate script'), {
+    target: { value: 'export default () => ({ ready: false })' },
+  })
+  fireEvent.change(screen.getByPlaceholderText(/When should this gate be next/), {
+    target: { value: 'Wait for CI' },
+  })
+}
+
+function the_gate_panel_shows_its_script_and_types() {
+  const panel = document.querySelector('[data-gate-panel]')
+  expect(panel).not.toBeNull()
+  expect((screen.getByLabelText('Gate script') as HTMLTextAreaElement).value).toBe(DEFAULT_DELEGATE_GATE_BODY)
+  expect(panel?.textContent).toContain('out type (inherited)')
+  expect(panel?.textContent).toContain('pr: number')
+  expect(panel?.textContent).toContain("navigate: 'decide'")
+  expect(panel?.textContent).toContain('allowed: [...]')
+}
+
+function on_change_received_the_gate_spec(this: Context) {
+  const [scriptEdit, hintEdit] = this.onChange.mock.calls.map(([node]) =>
+    readDelegateGateSpec(node.definition?.spec),
+  )
+  expect(scriptEdit?.body).toBe('export default () => ({ ready: false })')
+  expect(hintEdit?.description).toBe('Wait for CI')
+}
+
+function setting_the_re_check_interval_to_60() {
+  fireEvent.change(screen.getByLabelText('Re-check every (seconds)'), { target: { value: '60' } })
+}
+
+function on_change_received_a_60_second_interval(this: Context) {
+  const [edit] = this.onChange.mock.calls.map(([node]) => readDelegateGateSpec(node.definition?.spec))
+  expect(edit?.pollIntervalSeconds).toBe(60)
+  expect(edit?.body).toBe(DEFAULT_DELEGATE_GATE_BODY)
+}
+
+function the_gate_re_checks_every_0_seconds(this: Context) {
+  this.node = {
+    ...this.node,
+    definition: {
+      style: this.node.definition!.style,
+      spec: { body: DEFAULT_DELEGATE_GATE_BODY, pollIntervalSeconds: 0 },
+    },
+  }
+}
+
+function the_interval_problem_is_shown() {
+  expect(document.querySelector('[data-gate-panel]')?.textContent).toContain(
+    'Use a whole number of seconds from 1 to 3600.',
+  )
 }
 
 function a_transformer_is_shown_per_connected_port() {

@@ -125,11 +125,11 @@ const ToolChip = ({
       </button>
       {open ? (
         <div className="mt-2 flex flex-col gap-2">
-          <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-muted">
+          <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] text-muted">
             {item.argumentsText}
           </pre>
           {item.resultText !== null ? (
-            <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[11px] text-fg">
+            <pre className="whitespace-pre-wrap [overflow-wrap:anywhere] font-mono text-[11px] text-fg">
               {item.resultText}
             </pre>
           ) : null}

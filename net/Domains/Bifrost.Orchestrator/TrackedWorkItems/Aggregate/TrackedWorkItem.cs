@@ -14,6 +14,16 @@ public class TrackedWorkItem
     public bool ScheduleDispatch { get; set; } = true;
     public Guid? RootWorkItemId { get; set; }
     public bool Hidden { get; set; }
+    public string? Title { get; set; }
+    public string? Subtitle { get; set; }
+    public int? CurrentStepIndex { get; set; }
+    public HashSet<Guid> WaitingGateIds { get; set; } = [];
+
+    public bool IsTerminal =>
+        Status
+            is TrackedWorkItemStatuses.Succeeded
+                or TrackedWorkItemStatuses.Failed
+                or TrackedWorkItemStatuses.Canceled;
 
     public void Apply(TrackedWorkItemCreated e)
     {
@@ -55,6 +65,7 @@ public class TrackedWorkItem
         Status = TrackedWorkItemStatuses.Succeeded;
         HolderId = null;
         ClaimedRunId = null;
+        EndExecution();
     }
 
     public void Apply(TrackedWorkItemFailed _)
@@ -62,6 +73,7 @@ public class TrackedWorkItem
         Status = TrackedWorkItemStatuses.Failed;
         HolderId = null;
         ClaimedRunId = null;
+        EndExecution();
     }
 
     public void Apply(TrackedWorkItemReleased _)
@@ -69,6 +81,7 @@ public class TrackedWorkItem
         Status = TrackedWorkItemStatuses.Pending;
         HolderId = null;
         ClaimedRunId = null;
+        WaitingGateIds.Clear();
     }
 
     public void Apply(TrackedWorkItemCanceled _)
@@ -76,9 +89,22 @@ public class TrackedWorkItem
         Status = TrackedWorkItemStatuses.Canceled;
         HolderId = null;
         ClaimedRunId = null;
+        EndExecution();
     }
 
     public void Apply(TrackedWorkItemHidden _) => Hidden = true;
+
+    public void Apply(TrackedWorkItemDescribed e)
+    {
+        Title = e.Title;
+        Subtitle = e.Subtitle;
+    }
+
+    public void Apply(TrackedWorkItemProgressed e) => CurrentStepIndex = e.StepIndex;
+
+    public void Apply(TrackedWorkItemStoppedAtGate e) => WaitingGateIds.Add(e.GateNodeId);
+
+    public void Apply(TrackedWorkItemGateCleared e) => WaitingGateIds.Remove(e.GateNodeId);
 
     public void EnsureExpected(JsonObject? expected)
     {
@@ -97,5 +123,11 @@ public class TrackedWorkItem
                     : $"Tracked work item no longer matches the expected state (expected status '{expectedStatus}', actual '{Status}')."
             );
         }
+    }
+
+    void EndExecution()
+    {
+        WaitingGateIds.Clear();
+        CurrentStepIndex = null;
     }
 }

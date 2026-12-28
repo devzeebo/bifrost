@@ -103,7 +103,7 @@ public sealed class ModelDelegateWorkflowRouter(IModelClient model) : IDelegateW
                     {
                         ["type"] = "string",
                         ["enum"] = new JsonArray(keys.Select(k => (JsonNode?)JsonValue.Create(k)).ToArray()),
-                        ["description"] = "Id of the workflow to execute next, or \"output\" to finish with the current state.",
+                        ["description"] = "Id of the workflow (or gate) to execute next, or \"output\" to finish with the current state.",
                     },
                     ["reasoning"] = new JsonObject
                     {

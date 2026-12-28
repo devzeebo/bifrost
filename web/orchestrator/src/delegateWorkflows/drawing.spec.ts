@@ -1,14 +1,18 @@
+import { normalizeTypeScript } from '@bifrost-ai/type-schema'
 import { describe, expect } from 'vitest'
 import test from 'vitest-gwt'
 import { emptyDrawing, isWorkflowOutputNode } from '../workflows/drawing'
 import type { WorkflowDrawing, WorkflowNode } from '../workflows/types'
 import {
+  buildDelegateGateSpec,
   buildExecuteWorkflowSpec,
   connectedInputUnion,
+  createDelegateGateNode,
   createDelegateWorkItemInputNode,
   createExecuteWorkflowNode,
   delegateDrawingOperations,
   emptyDelegateDrawing,
+  readDelegateGateSpec,
   readExecuteWorkflowSpec,
   readSubWorkflowShape,
   type SubWorkflowShape,
@@ -121,6 +125,41 @@ describe('delegate workflow drawing', () => {
     },
   })
 
+  test('a gate output inherits its input type and passes it downstream', {
+    given: {
+      a_delegate_drawing_with_two_gates_in_sequence,
+    },
+    when: {
+      connecting_the_entry_to_the_first_gate,
+    },
+    then: {
+      both_gates_output_the_work_item_type,
+      the_first_gate_has_a_spare_input,
+    },
+  })
+
+  test('removing a gate input port drops its connection', {
+    given: {
+      a_delegate_drawing_with_two_gates_in_sequence,
+      the_entry_is_connected_to_the_first_gate,
+    },
+    when: {
+      removing_the_first_gates_connected_port,
+    },
+    then: {
+      the_first_gate_is_disconnected_and_unknown,
+    },
+  })
+
+  test('gate spec round-trips and omits an empty description', {
+    when: {
+      round_tripping_gate_specs,
+    },
+    then: {
+      gate_specs_round_trip,
+    },
+  })
+
   test('readSubWorkflowShape reads the entry input type and inherited output type', {
     given: {
       a_workflow_with_typed_entry_and_output,
@@ -145,6 +184,7 @@ type Context = {
   spec: Record<string, unknown>
   roundTripped: Record<string, unknown>
   transformerPortId: string
+  gateSpecs: readonly Record<string, unknown>[]
 }
 
 const OPS = delegateDrawingOperations
@@ -178,6 +218,42 @@ function a_delegate_drawing_with_two_execute_nodes_in_sequence(this: Context) {
     nodeById(this.drawing, 'exec-1').outputs[0]!.id,
     nodeById(this.drawing, 'exec-2').inputs[0]!.id,
   )
+}
+
+function a_delegate_drawing_with_two_gates_in_sequence(this: Context) {
+  const base = emptyDelegateDrawing('11111111-1111-1111-1111-111111111111')
+  this.entry = base.nodes[0]!
+  this.first = createDelegateGateNode({ id: 'gate-1', x: 300, y: 40 })
+  this.second = createDelegateGateNode({ id: 'gate-2', x: 500, y: 40 })
+  this.drawing = OPS.addConnection(
+    { ...base, nodes: [...base.nodes, this.second, this.first] },
+    this.first.outputs[0]!.id,
+    this.second.inputs[0]!.id,
+  )
+}
+
+function connecting_the_entry_to_the_first_gate(this: Context) {
+  this.drawing = OPS.addConnection(
+    this.drawing,
+    this.entry.outputs[0]!.id,
+    nodeById(this.drawing, 'gate-1').inputs[0]!.id,
+  )
+}
+
+function the_entry_is_connected_to_the_first_gate(this: Context) {
+  connecting_the_entry_to_the_first_gate.call(this)
+}
+
+function removing_the_first_gates_connected_port(this: Context) {
+  this.drawing = OPS.removePort(this.drawing, 'gate-1', nodeById(this.drawing, 'gate-1').inputs[0]!.id)
+}
+
+function round_tripping_gate_specs(this: Context) {
+  this.gateSpecs = [
+    buildDelegateGateSpec(readDelegateGateSpec({ body: 'export default () => ({})', description: '' })),
+    buildDelegateGateSpec(readDelegateGateSpec({ body: 'export default () => ({})', description: 'Wait for CI' })),
+    buildDelegateGateSpec(readDelegateGateSpec({ body: 'export default () => ({})', pollIntervalSeconds: 60 })),
+  ]
 }
 
 function connecting_the_entry_to_the_execute_node(this: Context) {
@@ -360,6 +436,35 @@ function shape_has_input_and_output_types(this: Context) {
     inputSchema: '{ pr: string }',
     outputSchema: '{ approved: boolean }',
   })
+}
+
+function both_gates_output_the_work_item_type(this: Context) {
+  const workItem = normalizeTypeScript(createDelegateWorkItemInputNode().outputs[0]!.schema)
+  expect(nodeById(this.drawing, 'gate-1').outputs[0]?.schema).toBe(workItem)
+  expect(nodeById(this.drawing, 'gate-2').inputs[0]?.schema).toBe(workItem)
+  expect(nodeById(this.drawing, 'gate-2').outputs[0]?.schema).toBe(workItem)
+}
+
+function the_first_gate_has_a_spare_input(this: Context) {
+  const gate = nodeById(this.drawing, 'gate-1')
+  expect(gate.inputs).toHaveLength(2)
+  expect(gate.inputs[1]?.name).toBe('in2')
+}
+
+function the_first_gate_is_disconnected_and_unknown(this: Context) {
+  const gate = nodeById(this.drawing, 'gate-1')
+  expect(gate.inputs).toHaveLength(1)
+  expect(this.drawing.connections).toHaveLength(1)
+  expect(gate.outputs[0]?.schema).toBe('unknown')
+  expect(nodeById(this.drawing, 'gate-2').outputs[0]?.schema).toBe('unknown')
+}
+
+function gate_specs_round_trip(this: Context) {
+  expect(this.gateSpecs).toEqual([
+    { body: 'export default () => ({})' },
+    { body: 'export default () => ({})', description: 'Wait for CI' },
+    { body: 'export default () => ({})', pollIntervalSeconds: 60 },
+  ])
 }
 
 const nodeById = (drawing: WorkflowDrawing, id: string): WorkflowNode => {

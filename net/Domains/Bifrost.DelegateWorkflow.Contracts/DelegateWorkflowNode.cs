@@ -9,9 +9,10 @@ public static class DelegateNodeStyle
     public const string WorkItemInput = "work-item-input";
     public const string ExecuteWorkflow = "execute-workflow";
     public const string Output = "output";
+    public const string Gate = "gate";
 
     public static bool IsKnown(string? style) =>
-        style is WorkItemInput or ExecuteWorkflow or Output;
+        style is WorkItemInput or ExecuteWorkflow or Output or Gate;
 }
 
 public sealed record DelegateWorkflowPort

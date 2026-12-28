@@ -248,6 +248,54 @@ Inline; see “Inline nodes” above. Persist body like scripts (`body.mjs` on d
 and one output. Inline; see “Inline nodes” above.
 ### work-item-input
 Reserved graph source — see the artifact model. Do not hand-build more than one.
+## Delegate workflow gates
+Delegate workflows (styles `work-item-input`, `execute-workflow`, `gate`,
+`output`) also allow a `gate`. Unlike a workflow gate, it only waits; it does
+not branch.
+- Spec: `{ "body": "<ES module exporting handler>", "description"?: "<routing hint>", "pollIntervalSeconds"?: <1-3600> }`.
+  On disk the body is `nodes/<nodeId>/body.mjs`, referenced from `spec.yaml` as `bodyFile`.
+  `pollIntervalSeconds` (whole seconds, default 1; anything else is rejected at save) is the delay
+  between script runs while the gate is not ready. Use a long one (e.g. 60) for gates that call
+  rate-limited APIs such as GitHub.
+- Ports: inputs (one spare unbound input is always kept), exactly **one** output
+  (usually `out`). The output type is inherited as the union of the connected
+  input types; you cannot set it.
+- Handler receives `{ inputs }` keyed by input port name (only the port that
+  triggered it carries a value) and returns
+  `{ ready?: boolean, outputs?: Record<string, unknown>, navigate?: string, allowed?: string[] }`.
+  A missing `ready` means ready. `ready: false` runs the script again after `pollIntervalSeconds`.
+  A throw (or a non-boolean `ready`) fails the delegate root, so return `{ ready: false }` for
+  transient failures (API outage, rate limit) instead of throwing. Each run has a **15 second** timeout.
+- Secrets: `import { withSecret } from '/opt/bifrost/secrets.mjs'`, then
+  `withSecret(name, { projectId }, (value) => ...)` (or `withSecret(name, handler)` for a global
+  secret). It is the same helper as worker scripts: every gate run gets its own secrets socket
+  (`BIFROST_SECRETS_SOCKET`), and the value never goes into an environment variable. Runs are
+  project-agnostic, so pass the owning project id explicitly.
+  Example: `.delegate-workflows/clone-implement-pr` node "Await PR approval" reads `github-api-key`
+  and polls the PR's reviews every 60 seconds.
+- Value forwarded when ready: `outputs[<output port name>]` if the script set it
+  (checked against the output type), otherwise the incoming value unchanged.
+- Routing after a gate is the usual delegate rule: one outgoing connection
+  advances directly, and two or more ask the LLM router. A gate's routing candidate key is its
+  **node id** (an execute-workflow node's key is its workflow id, and the output's key is `output`).
+- A ready gate can take routing out of the router's hands (`navigate` is only read when ready):
+  - `navigate: "Fix"` goes straight to that connected node; the router is not asked.
+  - `navigate: "decide", allowed: ["Fix", "Output"]` lets the router pick from only those
+    (one entry navigates directly). `"decide"` is reserved and case-insensitive.
+  - No `navigate` means normal routing over every outgoing connection.
+  - References match the gate's outgoing targets by **node id** first, then by trimmed,
+    case-insensitive **node name**. A gate's targets must have distinct names (save rejects
+    duplicates).
+  - Failures that end the root: a reference that matches no connected target, `"decide"` without
+    `allowed`, `allowed` without `"decide"`, an empty `allowed`, or a non-string `navigate`.
+  - The next step's decision has `forced: true` (reasoning `Gate '<gate>' navigated to '<target>'.`)
+    when the gate chose the target; the UI labels it "Routing decision (gate)".
+- Each gate pass is a step: it counts toward `maxSteps` and is recorded in
+  `metadata.delegateExecutionState.steps` with `kind: "gate"` (sub-workflow
+  steps have `kind: "workflow"`). While waiting, the state has
+  `activeKind: "gate"` and no `activeSubWorkItemId`.
+- Runs as a host-side Node one-shot (Node 18) in the delegate-workflows container, which can reach
+  the internet; `fetch` is available.
 ## Worked example
 Two-node workflow: attached data flows through a script that extracts a
 title, then the output is readable from the run.

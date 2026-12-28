@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bifrost.TypeSchema;
@@ -70,7 +71,7 @@ public static class DelegateWorkflowGraphValidation
         }
 
         var normalizedConnections = ValidateConnections(normalized, connections);
-        normalized = InheritInputSchemas(normalized, normalizedConnections);
+        normalized = InheritSchemas(normalized, normalizedConnections);
         normalized = EnsureSpareInputs(normalized, normalizedConnections, portIds);
         RejectAmbiguousCandidates(normalized, normalizedConnections);
         if (workflows is not null)
@@ -120,7 +121,7 @@ public static class DelegateWorkflowGraphValidation
         if (!DelegateNodeStyle.IsKnown(style))
         {
             throw new CommandValidationException(
-                $"Node '{Describe(node)}' has style '{node.Definition?.Style}'. Delegate workflows allow only '{DelegateNodeStyle.WorkItemInput}', '{DelegateNodeStyle.ExecuteWorkflow}', and '{DelegateNodeStyle.Output}'."
+                $"Node '{Describe(node)}' has style '{node.Definition?.Style}'. Delegate workflows allow only '{DelegateNodeStyle.WorkItemInput}', '{DelegateNodeStyle.ExecuteWorkflow}', '{DelegateNodeStyle.Gate}', and '{DelegateNodeStyle.Output}'."
             );
         }
 
@@ -169,6 +170,18 @@ public static class DelegateWorkflowGraphValidation
                 }
 
                 spec = null;
+                break;
+            }
+            case DelegateNodeStyle.Gate:
+            {
+                if (outputs.Count != 1)
+                {
+                    throw new CommandValidationException(
+                        $"Node '{Describe(node)}' is a gate and must have exactly one output port."
+                    );
+                }
+
+                spec = NormalizeGateSpec(node);
                 break;
             }
             default:
@@ -320,6 +333,44 @@ public static class DelegateWorkflowGraphValidation
         return normalized;
     }
 
+    static JsonObject NormalizeGateSpec(DelegateWorkflowNode node)
+    {
+        if (
+            node.Definition?.Spec is not JsonObject spec
+            || OptionalText(node, spec, DelegateNodeDefaults.GateBodyKey) is not { } body
+        )
+        {
+            throw new CommandValidationException(
+                $"Node '{Describe(node)}' gate definition requires a JavaScript 'body'."
+            );
+        }
+
+        var normalized = new JsonObject { [DelegateNodeDefaults.GateBodyKey] = body };
+        if (OptionalText(node, spec, DelegateNodeDefaults.DescriptionKey) is { } description)
+        {
+            normalized[DelegateNodeDefaults.DescriptionKey] = description.Trim();
+        }
+
+        if (spec[DelegateNodeDefaults.GatePollIntervalKey] is { } poll && poll.GetValueKind() != JsonValueKind.Null)
+        {
+            if (
+                poll.GetValueKind() != JsonValueKind.Number
+                || !decimal.TryParse(poll.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds)
+                || seconds != decimal.Truncate(seconds)
+                || seconds is < 1 or > DelegateNodeDefaults.MaxGatePollIntervalSeconds
+            )
+            {
+                throw new CommandValidationException(
+                    $"Node '{Describe(node)}' '{DelegateNodeDefaults.GatePollIntervalKey}' must be a whole number of seconds from 1 to {DelegateNodeDefaults.MaxGatePollIntervalSeconds}."
+                );
+            }
+
+            normalized[DelegateNodeDefaults.GatePollIntervalKey] = (int)seconds;
+        }
+
+        return normalized;
+    }
+
     static string? OptionalText(DelegateWorkflowNode node, JsonObject spec, string key)
     {
         if (spec[key] is not { } raw || raw.GetValueKind() == JsonValueKind.Null)
@@ -420,6 +471,53 @@ public static class DelegateWorkflowGraphValidation
         return result;
     }
 
+    /// <summary>
+    /// Connected inputs take their feeder's type, and a gate's output is the union of its connected
+    /// inputs. Gates feeding gates settle over a few passes; a gate cycle that never settles is unknown.
+    /// </summary>
+    static List<DelegateWorkflowNode> InheritSchemas(
+        List<DelegateWorkflowNode> nodes,
+        IReadOnlyList<DelegateWorkflowConnection> connections
+    )
+    {
+        for (var pass = 0; pass <= nodes.Count; pass++)
+        {
+            nodes = InheritInputSchemas(nodes, connections);
+            var changed = false;
+            nodes = nodes
+                .Select(node =>
+                {
+                    if (!DelegateNodeDefaults.IsGate(node))
+                    {
+                        return node;
+                    }
+
+                    var schema = TypeScriptTypeSchema.Normalize(ConnectedInputUnion(node, connections));
+                    if (node.Outputs[0].Schema == schema)
+                    {
+                        return node;
+                    }
+
+                    changed = true;
+                    return node with { Outputs = [node.Outputs[0] with { Schema = schema }] };
+                })
+                .ToList();
+            if (!changed)
+            {
+                return nodes;
+            }
+        }
+
+        nodes = nodes
+            .Select(node =>
+                DelegateNodeDefaults.IsGate(node)
+                    ? node with { Outputs = [node.Outputs[0] with { Schema = DelegateNodeDefaults.UnknownSchema }] }
+                    : node
+            )
+            .ToList();
+        return InheritInputSchemas(nodes, connections);
+    }
+
     static List<DelegateWorkflowNode> InheritInputSchemas(
         List<DelegateWorkflowNode> nodes,
         IReadOnlyList<DelegateWorkflowConnection> connections
@@ -488,16 +586,22 @@ public static class DelegateWorkflowGraphValidation
         {
             var outputs = node.Outputs.Select(p => p.Id).ToHashSet();
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var connection in connections.Where(c => outputs.Contains(c.OutputPortId)))
             {
                 var target = nodeByInput[connection.InputPortId];
-                var key = DelegateNodeDefaults.IsOutput(target)
-                    ? DelegateNodeStyle.Output
-                    : DelegateNodeDefaults.ReadWorkflowId(target)!.Value.ToString("D");
+                var key = DelegateNodeDefaults.CandidateKey(target);
                 if (!seen.Add(key))
                 {
                     throw new CommandValidationException(
-                        $"Node '{Describe(node)}' has more than one outgoing connection to '{key}'; each next step must be a distinct workflow so routing is unambiguous."
+                        $"Node '{Describe(node)}' has more than one outgoing connection to '{key}'; each next step must be a distinct workflow or gate so routing is unambiguous."
+                    );
+                }
+
+                if (DelegateNodeDefaults.IsGate(node) && !names.Add(target.Name.Trim()))
+                {
+                    throw new CommandValidationException(
+                        $"Gate '{Describe(node)}' connects to more than one node named '{target.Name.Trim()}'; rename one so the gate can navigate by name."
                     );
                 }
             }

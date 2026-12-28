@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Bifrost.MessageBus;
 using Bifrost.Orchestrator.Contracts;
 using Bifrost.Rpc;
+using Bifrost.Secrets.Contracts;
 using Bifrost.WorkItems.Contracts;
 using Microsoft.Extensions.Options;
 

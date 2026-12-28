@@ -53,7 +53,11 @@ builder.Host.UseWolverine(opts =>
         .ListenFor<SucceedRunApi.Command>()
         .ListenFor<FailRunApi.Command>()
         .ListenFor<SucceedTrackedWorkItemApi.Command>()
-        .ListenFor<FailTrackedWorkItemApi.Command>();
+        .ListenFor<FailTrackedWorkItemApi.Command>()
+        .ListenFor<WorkItemStoppedAtGate>()
+        .ListenFor<WorkItemGateCleared>()
+        .ListenFor<WorkItemDescribed>()
+        .ListenFor<WorkItemProgressed>();
 
     opts.PublishMessage<TrackedWorkItemTerminal>().To(BifrostBusEndpoint.Address);
 });

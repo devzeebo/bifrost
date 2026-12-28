@@ -16,6 +16,7 @@ namespace Bifrost.DelegateWorkflow.Content;
 /// nodes/&lt;nodeId&gt;/spec.yaml               workflowId, description, inputTransformerFiles, outputTransformerFile
 /// nodes/&lt;nodeId&gt;/inputs/&lt;portId&gt;.mjs     per-port input transformer
 /// nodes/&lt;nodeId&gt;/output-transformer.mjs  node output transformer
+/// nodes/&lt;nodeId&gt;/body.mjs                gate script
 /// </code>
 /// </summary>
 public static class DelegateWorkflowDirectoryCodec
@@ -23,7 +24,9 @@ public static class DelegateWorkflowDirectoryCodec
     public const string DelegateWorkflowFile = "delegate-workflow.yaml";
     public const string InputTransformerFilesKey = "inputTransformerFiles";
     public const string OutputTransformerFileKey = "outputTransformerFile";
+    public const string GateBodyFileKey = "bodyFile";
     const string OutputTransformerFile = "output-transformer.mjs";
+    const string GateBodyFile = "body.mjs";
 
     public sealed record Content(
         string Name,
@@ -155,6 +158,17 @@ public static class DelegateWorkflowDirectoryCodec
                 continue;
             }
 
+            if (
+                key == DelegateNodeDefaults.GateBodyKey
+                && property is JsonValue gateValue
+                && gateValue.TryGetValue<string>(out var gateText)
+            )
+            {
+                value[GateBodyFileKey] = GateBodyFile;
+                files.Add(GitFile.Text($"{directory}/{GateBodyFile}", gateText));
+                continue;
+            }
+
             value[key] = property?.DeepClone();
         }
 
@@ -252,6 +266,12 @@ public static class DelegateWorkflowDirectoryCodec
         {
             specObject.Remove(OutputTransformerFileKey);
             specObject[DelegateNodeDefaults.OutputTransformerKey] = Load(outputPath);
+        }
+
+        if (specObject[GateBodyFileKey] is JsonValue gateRef && gateRef.TryGetValue<string>(out var gatePath))
+        {
+            specObject.Remove(GateBodyFileKey);
+            specObject[DelegateNodeDefaults.GateBodyKey] = Load(gatePath);
         }
 
         return specObject;

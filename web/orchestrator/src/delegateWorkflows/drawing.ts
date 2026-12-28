@@ -1,9 +1,12 @@
+import { normalizeTypeScript } from '@bifrost-ai/type-schema'
 import {
   blankPort,
   type DrawingOperations,
   EXECUTE_WORKFLOW_STYLE,
   findPortOwner,
+  GATE_STYLE,
   isExecuteWorkflowNode,
+  isGateNode,
   isWorkflowOutputNode,
   isWorkItemInputNode,
   nextUniquePortName,
@@ -39,6 +42,27 @@ export const DEFAULT_INPUT_TRANSFORMER = `export function handler({ input, portN
 export const DEFAULT_OUTPUT_TRANSFORMER = `export function handler({ output, input, portName, workspace }) {
   // Shape the sub-workflow output into this node's value (often the next work item).
   return { data: output, workspace }
+}
+`
+
+export type DelegateGateSpecFields = {
+  readonly body: string
+  /** Routing hint shown to the LLM when this gate is one of several candidates. */
+  readonly description: string
+  /** Seconds between script runs while the gate is not ready; null means the 1 second default. */
+  readonly pollIntervalSeconds: number | null
+}
+
+export const MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS = 3600
+
+export const DEFAULT_DELEGATE_GATE_BODY = `export async function handler({ inputs }) {
+  // inputs is keyed by input port name. Return { ready: false } to keep waiting (re-run every
+  // pollIntervalSeconds, default 1), or { ready: true } to continue.
+  // Read secrets with: import { withSecret } from '/opt/bifrost/secrets.mjs'
+  // Set outputs.out to replace the forwarded value.
+  // Add navigate: '<node name or id>' to pick the next node yourself, or
+  // navigate: 'decide' with allowed: ['<name or id>', ...] to let the router choose among those.
+  return { ready: true }
 }
 `
 
@@ -92,6 +116,42 @@ export const createExecuteWorkflowNode = (input: {
       outputTransformer: '',
     }),
   },
+})
+
+export const createDelegateGateNode = (input: {
+  readonly id?: string
+  readonly x: number
+  readonly y: number
+}): WorkflowNode => ({
+  id: input.id ?? crypto.randomUUID(),
+  name: 'Gate',
+  position: { x: input.x, y: input.y },
+  inputs: [blankPort(crypto.randomUUID(), DELEGATE_INPUT_PORT)],
+  outputs: [blankPort(crypto.randomUUID(), DELEGATE_OUTPUT_PORT)],
+  definition: {
+    style: GATE_STYLE,
+    spec: buildDelegateGateSpec({
+      body: DEFAULT_DELEGATE_GATE_BODY,
+      description: '',
+      pollIntervalSeconds: null,
+    }),
+  },
+})
+
+export const readDelegateGateSpec = (spec: unknown): DelegateGateSpecFields => {
+  const record = isRecord(spec) ? spec : {}
+  return {
+    body: typeof record.body === 'string' ? record.body : '',
+    description: typeof record.description === 'string' ? record.description : '',
+    pollIntervalSeconds:
+      typeof record.pollIntervalSeconds === 'number' ? record.pollIntervalSeconds : null,
+  }
+}
+
+export const buildDelegateGateSpec = (fields: DelegateGateSpecFields): Record<string, unknown> => ({
+  body: fields.body,
+  ...(fields.description.trim() === '' ? {} : { description: fields.description }),
+  ...(fields.pollIntervalSeconds === null ? {} : { pollIntervalSeconds: fields.pollIntervalSeconds }),
 })
 
 export const emptyDelegateDrawing = (id: string, name = 'Untitled delegate workflow'): WorkflowDrawing => ({
@@ -152,39 +212,86 @@ export const connectedInputUnion = (
 }
 
 /**
- * Keeps one unbound input on every execute-workflow and output node so another branch (including a
- * cycle back-edge) can always connect, and inherits each connected input's type from its feeder.
+ * Keeps one unbound input on every execute-workflow, gate, and output node so another branch
+ * (including a cycle back-edge) can always connect. Each connected input inherits its feeder's type,
+ * and a gate's output is the union of its connected inputs; a gate cycle that never settles is unknown.
  */
 export const normalizeDelegateDrawing = (drawing: WorkflowDrawing): WorkflowDrawing => {
-  const outputSchemas = new Map<string, string>()
-  for (const node of drawing.nodes) {
-    for (const port of node.outputs) {
-      outputSchemas.set(port.id, port.schema)
-    }
+  let nodes = drawing.nodes
+  let settled = false
+  for (let pass = 0; pass <= drawing.nodes.length && !settled; pass += 1) {
+    const next = inheritDelegateSchemas(nodes, drawing.connections)
+    settled = next === nodes
+    nodes = next
   }
-  const feeders = new Map(
-    drawing.connections.map((connection) => [connection.inputPortId, connection.outputPortId]),
+  if (!settled) {
+    nodes = inheritDelegateSchemas(
+      nodes.map((node) =>
+        isGateNode(node)
+          ? { ...node, outputs: node.outputs.map((port) => ({ ...port, schema: 'unknown' })) }
+          : node,
+      ),
+      drawing.connections,
+    )
+  }
+  const connected = new Set(drawing.connections.map((connection) => connection.inputPortId))
+  nodes = nodes.map((node) =>
+    takesDelegateInputs(node) && node.inputs.every((port) => connected.has(port.id))
+      ? {
+          ...node,
+          inputs: [
+            ...node.inputs,
+            blankPort(crypto.randomUUID(), nextUniquePortName(DELEGATE_INPUT_PORT, node.inputs)),
+          ],
+        }
+      : node,
   )
+  return nodes.every((node, index) => node === drawing.nodes[index]) ? drawing : { ...drawing, nodes }
+}
+
+const takesDelegateInputs = (node: WorkflowNode): boolean =>
+  isExecuteWorkflowNode(node) || isWorkflowOutputNode(node) || isGateNode(node)
+
+/** One pass of type inheritance; returns the same array when nothing changed. */
+const inheritDelegateSchemas = (
+  nodes: readonly WorkflowNode[],
+  connections: readonly WorkflowConnection[],
+): readonly WorkflowNode[] => {
+  const outputSchemas = new Map(nodes.flatMap((node) => node.outputs.map((port) => [port.id, port.schema])))
+  const feeders = new Map(connections.map((connection) => [connection.inputPortId, connection.outputPortId]))
   let changed = false
-  const nodes = drawing.nodes.map((node) => {
-    if (!isExecuteWorkflowNode(node) && !isWorkflowOutputNode(node)) {
+  const next = nodes.map((node) => {
+    if (!takesDelegateInputs(node)) {
       return node
     }
-    let inputs = node.inputs.map((port) => {
+    const inputs = node.inputs.map((port) => {
       const feeder = feeders.get(port.id)
       const schema = (feeder !== undefined ? outputSchemas.get(feeder) : undefined) ?? 'unknown'
       return schema === port.schema ? port : { ...port, schema }
     })
-    if (inputs.every((port) => feeders.has(port.id))) {
-      inputs = [...inputs, blankPort(crypto.randomUUID(), nextUniquePortName(DELEGATE_INPUT_PORT, inputs))]
+    const inputsChanged = inputs.some((port, index) => port !== node.inputs[index])
+    let outputs = node.outputs
+    if (isGateNode(node) && outputs[0]) {
+      const schema = normalizedSchema(connectedInputUnion({ ...node, inputs }, connections))
+      if (schema !== outputs[0].schema) {
+        outputs = [{ ...outputs[0], schema }, ...outputs.slice(1)]
+      }
     }
-    if (inputs.length === node.inputs.length && inputs.every((port, index) => port === node.inputs[index])) {
+    if (!inputsChanged && outputs === node.outputs) {
       return node
     }
     changed = true
-    return { ...node, inputs }
+    return { ...node, inputs, outputs }
   })
-  return changed ? { ...drawing, nodes } : drawing
+  return changed ? next : nodes
+}
+
+const normalizedSchema = (schema: string): string => {
+  try {
+    return normalizeTypeScript(schema)
+  } catch {
+    return schema
+  }
 }
 
 const removeDelegateNode = (drawing: WorkflowDrawing, nodeId: string): WorkflowDrawing => {
@@ -209,7 +316,16 @@ const removeDelegatePort = (
   portId: string,
 ): WorkflowDrawing => {
   const node = drawing.nodes.find((candidate) => candidate.id === nodeId)
-  if (!node || !isExecuteWorkflowNode(node) || !node.inputs.some((port) => port.id === portId)) {
+  if (!node || !node.inputs.some((port) => port.id === portId)) {
+    return drawing
+  }
+  if (isGateNode(node)) {
+    return normalizeDelegateDrawing({
+      ...upsertNode(drawing, { ...node, inputs: node.inputs.filter((port) => port.id !== portId) }),
+      connections: drawing.connections.filter((connection) => connection.inputPortId !== portId),
+    })
+  }
+  if (!isExecuteWorkflowNode(node)) {
     return drawing
   }
   const fields = readExecuteWorkflowSpec(node.definition?.spec)

@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>5 · Open loops + activity feed</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  .d-body { display: grid; grid-template-columns: 1fr 420px; flex: 1; min-height: 0; }
+  .loops { padding: 14px 20px; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
+  .loop { border: 1px solid #999; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .loop.closed { opacity: 0.45; }
+  .feed { border-left: 1px solid #999; display: flex; flex-direction: column; min-height: 0; }
+  .ev { display: grid; grid-template-columns: 54px 18px 1fr; gap: 8px; padding: 8px 14px; border-bottom: 1px solid #eee; align-items: start; }
+  .ev .t { font-size: 11px; color: #888; font-family: ui-monospace, monospace; padding-top: 2px; }
+  .ev .ic { text-align: center; }
+  .ev.act { background: #f4f4f4; }
+  .fchips { display: flex; gap: 6px; padding: 8px 14px; border-bottom: 1px solid #ccc; flex-wrap: wrap; }
+  .fchips button[aria-pressed='true'] { background: #222; color: #fff; }
+  .seg { display: grid; grid-template-columns: 1fr 1fr; margin: 8px 12px; border: 1px solid #555; }
+  .seg button { border: 0; padding: 8px 0; }
+  .seg button[aria-pressed='true'] { background: #222; color: #fff; }
+  .m-ev { padding: 12px 14px; border-bottom: 1px solid #eee; display: flex; flex-direction: column; gap: 6px; }
+  .m-ev .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .m-ev .acts button { padding: 10px 0; }
+  .ptr { text-align: center; font-size: 11px; color: #999; padding: 6px; border-bottom: 1px dashed #ccc; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>5 · Open loops + activity feed</h1>
+  <span class="muted">What changed since I last looked, and what is still waiting on me.</span>
+  <nav><a href="4-workflow-lanes.html">← Prev</a><a href="index.html">All mockups</a></nav>
+</header>
+
+<div class="stage">
+  <div>
+    <div class="frame-label">Desktop · 1200 wide</div>
+    <div class="desktop">
+      <div class="appbar">
+        <span class="title">Work items</span>
+        <span class="small muted">Since you last looked (2h ago): <b>2</b> reached a gate · <b>2</b> failed · <b>2</b> finished</span>
+        <span class="spacer"></span>
+        <button class="ghost">Mark all seen</button>
+        <button>+ New work item</button>
+      </div>
+      <div class="d-body">
+        <div class="loops" id="d-loops"></div>
+        <div class="feed">
+          <div class="section-h">Activity</div>
+          <div class="fchips" id="d-fchips"></div>
+          <div class="scroll" id="d-feed"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div>
+    <div class="frame-label">Mobile · 390 wide</div>
+    <div class="mobile" id="mobile">
+      <div class="statusbar">9:41</div>
+      <div class="appbar"><span class="title">Work items</span><span class="spacer"></span><button class="ghost">+</button></div>
+      <div class="seg" id="m-seg"></div>
+      <div class="scroll" id="m-list"></div>
+      <div class="toast"></div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Why this shape</h2>
+  <div>
+    <h3>Idea</h3>
+    <ul>
+      <li>Operators check in periodically. Answer two questions: "what is still waiting on me?" (open loops) and "what happened while I was away?" (feed).</li>
+      <li>A loop closes when it is handled (approved, retried, dismissed) and fades out instead of vanishing, so you can see what you just did.</li>
+      <li>The feed is built from the events the orchestrator already records (stopped at gate, progressed, failed, succeeded).</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Desktop</h3>
+    <ul>
+      <li>Open loops get the wide column with room for context and actions; the feed is a narrow, filterable stream on the right.</li>
+      <li>A "since you last looked" line in the header is the summary; there is no separate status strip.</li>
+      <li>Feed entries that are still open loops are highlighted and link back to their card.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Mobile</h3>
+    <ul>
+      <li>Two-way toggle: Open loops (default) and Activity. It matches how people use phones: a quick check after a notification.</li>
+      <li>Actionable feed entries carry their buttons inline; pull to refresh.</li>
+      <li>Pairs naturally with push or Slack notifications that deep-link to a loop. <span class="new">new</span></li>
+    </ul>
+  </div>
+  <div>
+    <h3>Trade-offs</h3>
+    <ul>
+      <li>Needs a per-user "last seen" marker <span class="new">new</span> and a feed query over tracked work item events <span class="new">new</span>.</li>
+      <li>Under way and Not started appear only as feed entries, not as a standing list; add a "Running now" link for that.</li>
+    </ul>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+  const b = window.board
+  const loops = [...b.needsYou.map((i) => ({ ...i, kind: i.gate ? 'gate' : 'hold' })), ...b.failed.map((i) => ({ ...i, kind: 'failed' }))]
+  const closed = new Map()
+  const feed = [
+    ['09:39', '◆', 'gate', `<b>Add dark mode toggle</b> stopped at gate <i>Review plan</i>`, '7a3f19c2'],
+    ['09:31', '✕', 'failed', `<b>Migrate usage page</b> failed: harness timed out`, '5e0c7d21'],
+    ['09:28', '▶', 'progress', `<b>Add SSH key rotation</b> moved to step 2: Plan`],
+    ['09:22', '✓', 'finished', `<b>Pin node image digest</b> succeeded`],
+    ['09:15', '▶', 'progress', `<b>Upgrade TanStack Router</b> moved to step 4: Push`],
+    ['09:13', '‖', 'gate', `<b>Fix flaky secrets test</b> worker paused with a question`, '0b92aa17'],
+    ['08:58', '+', 'progress', `<b>Audit docker refs</b> was queued`],
+    ['08:21', '✓', 'finished', `<b>Remove DooD remaps</b> succeeded`],
+    ['07:44', '✕', 'failed', `<b>Docs: delegate workflow format</b> failed: gate script threw`, '9f41b3e0'],
+    ['06:40', '◆', 'gate', `<b>Bump Marten to 8.x</b> stopped at gate <i>PR approval</i>`, 'c81d0e44'],
+  ]
+  const kinds = { gate: 'Gates & holds', failed: 'Failures', progress: 'Progress', finished: 'Finished' }
+  const on = new Set(Object.keys(kinds))
+  let mTab = 'loops'
+
+  const acts = (l) => l.kind === 'gate' ? ['Approve', 'Send back'] : l.kind === 'hold' ? ['Reply & resume', 'Release'] : ['Retry', 'Dismiss']
+  const label = (l) => l.kind === 'gate' ? `At gate · ${l.gate}` : l.kind === 'hold' ? 'Worker hold' : 'Failed'
+  const when = (l) => l.kind === 'failed' ? `${l.ago} ago` : `waiting ${l.waiting}`
+
+  const render = () => {
+    document.getElementById('d-loops').innerHTML = `<div class="section-h" style="padding-left:0">Open loops · ${loops.length - closed.size}</div>` +
+      loops.map((l) => {
+        const c = closed.get(l.id)
+        return `<div class="loop ${c ? 'closed' : ''}" id="loop-${l.id}">
+          <div class="row"><span class="tag">${label(l)}</span><span class="small muted">${when(l)}</span><span class="spacer" style="flex:1"></span><span class="mono small muted">${l.id}</span></div>
+          <b>${esc(l.headline)}</b><span class="small muted">${esc(l.workflow)}</span>
+          <div>${esc(l.ask || l.reason)}</div>
+          ${c ? `<div class="small">${esc(c)} · <button class="ghost" data-undo="${l.id}">Undo</button></div>` :
+            `<div class="row">${acts(l).map((a, n) => `<button class="${n ? '' : 'primary'}" data-close="${l.id}" data-act="${a}">${a}</button>`).join('')}<button class="ghost">Open run</button>${l.kind !== 'failed' ? '<span class="new">new</span>' : ''}</div>`}
+        </div>`
+      }).join('')
+
+    document.getElementById('d-fchips').innerHTML = Object.entries(kinds).map(([k, l]) => `<button aria-pressed="${on.has(k)}" data-kind="${k}">${l}</button>`).join('')
+    document.getElementById('d-feed').innerHTML = `<div class="ptr">— new since you last looked —</div>` + feed.filter((e) => on.has(e[2])).map(([t, ic, , text, loop]) =>
+      `<div class="ev ${loop && !closed.has(loop) ? 'act' : ''}"><span class="t">${t}</span><span class="ic">${ic}</span><span>${text}${loop && !closed.has(loop) ? ` <button class="ghost small" data-goto="${loop}">open loop</button>` : ''}</span></div>`).join('')
+
+    document.getElementById('m-seg').innerHTML = `<button aria-pressed="${mTab === 'loops'}" data-tab="loops">Open loops (${loops.length - closed.size})</button><button aria-pressed="${mTab === 'feed'}" data-tab="feed">Activity</button>`
+    document.getElementById('m-list').innerHTML = `<div class="ptr">↓ pull to refresh</div>` + (mTab === 'loops'
+      ? loops.filter((l) => !closed.has(l.id)).map((l) => `<div class="m-ev"><div class="row"><span class="tag">${label(l)}</span><span class="small muted">${when(l)}</span></div>
+          <b>${esc(l.headline)}</b><div class="small">${esc(l.ask || l.reason)}</div>
+          <div class="acts">${acts(l).map((a, n) => `<button class="${n ? '' : 'primary'}" data-close="${l.id}" data-act="${a}">${a}</button>`).join('')}</div></div>`).join('') || '<p style="padding:16px" class="muted">No open loops. Nothing needs you.</p>'
+      : feed.map(([t, ic, , text, loop]) => `<div class="m-ev"><div class="row"><span>${ic}</span><span class="grow small">${text}</span><span class="t small muted">${t}</span></div>
+          ${loop && !closed.has(loop) ? `<div class="acts">${acts(loops.find((l) => l.id === loop)).map((a, n) => `<button class="${n ? '' : 'primary'}" data-close="${loop}" data-act="${a}">${a}</button>`).join('')}</div>` : ''}</div>`).join(''))
+  }
+
+  document.body.addEventListener('click', (e) => {
+    const t = e.target
+    if (!t.closest('.desktop, .mobile')) return
+    if (t.closest('[data-close]')) { const el = t.closest('[data-close]'); closed.set(el.dataset.close, `${el.dataset.act} just now`); toast(document.getElementById('mobile'), `${el.dataset.act} ✓`) }
+    else if (t.closest('[data-undo]')) closed.delete(t.closest('[data-undo]').dataset.undo)
+    else if (t.closest('[data-kind]')) { const k = t.closest('[data-kind]').dataset.kind; on.has(k) ? on.delete(k) : on.add(k) }
+    else if (t.closest('[data-tab]')) mTab = t.closest('[data-tab]').dataset.tab
+    else if (t.closest('[data-goto]')) { document.getElementById(`loop-${t.closest('[data-goto]').dataset.goto}`).scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return }
+    else return
+    render()
+  })
+  render()
+</script>
+</body>
+</html>

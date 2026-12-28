@@ -14,12 +14,29 @@ const WorkItemDetailPage = () => {
   const { workItemId } = Route.useParams()
   const detail = useTrackedWorkItemDetail(workItemId)
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null)
+  const detailCard =
+    detail.kind === 'ready' ? (
+      <WorkItemDetail
+        item={detail.item}
+        attachedWorkflow={detail.attachedWorkflow}
+        workflowSnapshot={detail.workflowSnapshot}
+        actionPending={detail.actionPending}
+        actionError={detail.actionError}
+        onCancel={() => setPendingAction('cancel')}
+        onRelease={() => setPendingAction('release')}
+      />
+    ) : null
 
   return (
     <PageLayout
       title="Tracked work item"
       subtitle="Lifecycle status, runs, and operator actions."
       current="work-items"
+      wide
+      fit={
+        detail.kind === 'ready' &&
+        (detail.delegateExecution !== null || detail.workflowGraph !== null)
+      }
     >
       <p className="text-sm">
         <Link to="/work-items" search={{ tab: 'board' }} className="text-muted hover:text-fg">
@@ -36,21 +53,15 @@ const WorkItemDetailPage = () => {
       ) : null}
       {detail.kind === 'ready' ? (
         <>
-          <WorkItemDetail
-            item={detail.item}
-            attachedWorkflow={detail.attachedWorkflow}
-            workflowSnapshot={detail.workflowSnapshot}
-            actionPending={detail.actionPending}
-            actionError={detail.actionError}
-            onCancel={() => setPendingAction('cancel')}
-            onRelease={() => setPendingAction('release')}
-          />
           {detail.delegateExecution !== null ? (
             <DelegateExecutionViewer
+              rootWorkItemId={detail.item.id}
+              rootWorkItemData={detail.rootWorkItemData}
               status={detail.item.status}
               snapshot={detail.delegateExecution.snapshot}
               state={detail.delegateExecution.state}
               output={detail.delegateExecution.output}
+              leading={detailCard}
             />
           ) : detail.workflowGraph !== null ? (
             <WorkflowExecutionViewer
@@ -62,9 +73,13 @@ const WorkItemDetailPage = () => {
               onRetry={() => {
                 void detail.retryNodeExecutions()
               }}
+              leading={detailCard}
             />
           ) : (
-            <RunList runs={detail.runs} />
+            <>
+              {detailCard}
+              <RunList runs={detail.runs} />
+            </>
           )}
           {pendingAction === 'cancel' ? (
             <ConfirmDialog

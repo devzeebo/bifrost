@@ -5,6 +5,7 @@ COPY net/Domains/Bifrost.Workflows.Contracts net/Domains/Bifrost.Workflows.Contr
 COPY net/Domains/Bifrost.Projects.Contracts net/Domains/Bifrost.Projects.Contracts
 COPY net/Domains/Bifrost.WorkItems.Contracts net/Domains/Bifrost.WorkItems.Contracts
 COPY net/Domains/Bifrost.Orchestrator.Contracts net/Domains/Bifrost.Orchestrator.Contracts
+COPY net/Domains/Bifrost.Secrets.Contracts net/Domains/Bifrost.Secrets.Contracts
 COPY net/Infrastructure/Bifrost.Ai net/Infrastructure/Bifrost.Ai
 COPY net/Infrastructure/Bifrost.Configuration net/Infrastructure/Bifrost.Configuration
 COPY net/Infrastructure/Bifrost.TypeSchema net/Infrastructure/Bifrost.TypeSchema
@@ -25,6 +26,8 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0
 RUN apt-get update \
     && apt-get install -y --no-install-recommends nodejs \
     && rm -rf /var/lib/apt/lists/*
+# Gate bodies import withSecret from here, the same path as in bifrost/node.
+COPY docker/secrets.mjs /opt/bifrost/secrets.mjs
 WORKDIR /app
 COPY --from=build /app .
 ENV ASPNETCORE_URLS=http://+:8080

@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>2 · Focus queue</title>
+<link rel="stylesheet" href="wire.css" />
+<style>
+  .d-body { display: grid; grid-template-columns: 260px 1fr 300px; flex: 1; min-height: 0; }
+  .rail { border-right: 1px solid #999; display: flex; flex-direction: column; min-height: 0; }
+  .rail.right { border-right: 0; border-left: 1px solid #999; }
+  .q { padding: 8px 14px; border-bottom: 1px solid #e6e6e6; cursor: pointer; }
+  .q.done { text-decoration: line-through; color: #aaa; }
+  .stagecard { padding: 28px 40px; display: flex; flex-direction: column; gap: 14px; overflow: auto; }
+  .decide { display: flex; gap: 10px; align-items: center; padding-top: 6px; }
+  .decide button { padding: 10px 18px; }
+  .m-top { padding: 10px 16px; display: flex; gap: 6px; align-items: center; border-bottom: 1px solid #ccc; }
+  .dot { width: 10px; height: 10px; border: 1px solid #333; border-radius: 50%; }
+  .dot.on { background: #222; }
+  .dot.done { background: #bbb; border-color: #bbb; }
+  .m-card { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
+  .m-actions { display: grid; grid-template-columns: 1fr 1fr 1.4fr; gap: 8px; padding: 10px 12px 12px; border-top: 1px solid #999; }
+  .m-actions button { padding: 14px 0; }
+  .sheet { border-top: 2px solid #333; background: #fff; }
+  .sheet .grab { padding: 8px 16px 14px; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .sheet .grab::before { content: ''; width: 36px; height: 4px; background: #999; border-radius: 2px; position: absolute; left: 50%; transform: translate(-50%, -6px); }
+  .sheet .body { max-height: 260px; overflow: auto; border-top: 1px solid #ddd; }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>2 · Focus queue</h1>
+  <span class="muted">One decision at a time; everything else is ambient.</span>
+  <nav><a href="1-triage-inbox.html">← Prev</a><a href="index.html">All mockups</a><a href="3-sectioned-cockpit.html">Next →</a></nav>
+</header>
+
+<div class="stage">
+  <div>
+    <div class="frame-label">Desktop · 1200 wide</div>
+    <div class="desktop" id="desktop">
+      <div class="appbar">
+        <span class="title">Work items</span>
+        <span class="tag solid" id="d-left"></span>
+        <span class="spacer"></span>
+        <button class="ghost">Browse all work items</button>
+        <button>+ New work item</button>
+      </div>
+      <div class="d-body">
+        <div class="rail">
+          <div class="section-h">Your queue</div>
+          <div class="scroll" id="d-queue"></div>
+          <div class="small muted" style="padding: 8px 14px; border-top: 1px solid #ccc">
+            <span class="kbd">enter</span> main action · <span class="kbd">n</span> skip · <span class="kbd">b</span> send back
+          </div>
+        </div>
+        <div class="stagecard" id="d-card"></div>
+        <div class="rail right">
+          <div class="section-h">Meanwhile</div>
+          <div class="scroll" id="d-ambient"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="frame-label">Mobile · 390 wide</div>
+    <div class="mobile" id="mobile">
+      <div class="statusbar">9:41</div>
+      <div class="m-top" id="m-top"></div>
+      <div class="m-card" id="m-card"></div>
+      <div class="m-actions" id="m-actions"></div>
+      <div class="sheet" id="m-sheet"></div>
+      <div class="toast"></div>
+    </div>
+  </div>
+</div>
+
+<section class="notes">
+  <h2>Why this shape</h2>
+  <div>
+    <h3>Idea</h3>
+    <ul>
+      <li>The page leads with the single most important thing: the oldest item that needs a human. Deciding moves you straight on to the next one.</li>
+      <li>Failed items join the queue after gates and holds, so the queue is everything you have to act on.</li>
+      <li>Work that is running or queued is "ambient": visible, but it never competes for attention.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Desktop</h3>
+    <ul>
+      <li>Three panes: the queue (progress you can see), the decision in the centre, and ambient work on the right.</li>
+      <li>The centre has room for a real preview (plan text, PR diff summary, failure log tail), so most decisions don't need another page.</li>
+      <li>Skip keeps an item in the queue but moves past it, so one hard question doesn't block the easy ones.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Mobile</h3>
+    <ul>
+      <li>One full-screen card with the decision buttons in the thumb zone; the main action is the widest button.</li>
+      <li>Progress dots at the top show how many are left.</li>
+      <li>Running and queued work lives in a pull-up sheet: a glance, not a destination.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Trade-offs</h3>
+    <ul>
+      <li>Great for clearing a backlog; worse for scanning the whole system. Needs a "Browse all" escape hatch.</li>
+      <li>Approve and Send back need native gate decisions <span class="new">new</span>.</li>
+    </ul>
+  </div>
+</section>
+
+<script src="data.js"></script>
+<script>
+  const b = window.board
+  const queue = [...b.needsYou.map((i) => ({ ...i, kind: i.gate ? 'gate' : 'hold' })), ...b.failed.map((i) => ({ ...i, kind: 'failed' }))]
+  const done = new Set()
+  let current = 0
+
+  const label = (i) => i.kind === 'gate' ? `At gate · ${i.gate}` : i.kind === 'hold' ? 'Worker hold' : 'Failed'
+  const when = (i) => i.kind === 'failed' ? `failed ${i.ago} ago` : `waiting ${i.waiting}`
+  const acts = (i) => i.kind === 'gate' ? ['Send back', 'Skip', 'Approve'] : i.kind === 'hold' ? ['Release', 'Skip', 'Reply & resume'] : ['Dismiss', 'Skip', 'Retry']
+  const left = () => queue.filter((i) => !done.has(i.id)).length
+
+  const advance = (markDone) => {
+    if (markDone) done.add(queue[current].id)
+    for (let step = 1; step <= queue.length; step++) {
+      const next = (current + step) % queue.length
+      if (!done.has(queue[next].id)) { current = next; return }
+    }
+    current = -1
+  }
+
+  const preview = (i) => `
+    ${i.ask ? `<div class="box">${esc(i.ask)}</div>` : ''}
+    ${i.reason ? `<div class="box">${esc(i.reason)}</div>` : ''}
+    <div class="box hatch" style="height:200px"><span class="small muted">${i.kind === 'failed' ? 'last 40 log lines' : 'plan / PR summary preview'}</span></div>`
+
+  const ambient = () => `
+    <div class="section-h">Under way · ${b.underWay.length}</div>
+    ${b.underWay.map((i) => `<div class="q"><div class="truncate">${esc(i.headline)}</div><div class="small muted">${esc(i.step)} · ${i.elapsed}</div></div>`).join('')}
+    <div class="section-h">Not started · ${b.notStarted.length}</div>
+    ${b.notStarted.map((i) => `<div class="q small"><span class="truncate">${esc(i.headline)}</span> <span class="muted">· ${i.queued}</span></div>`).join('')}
+    <div class="section-h">Finished today · ${b.finished.length}</div>`
+
+  const render = () => {
+    document.getElementById('d-left').textContent = left() ? `${left()} need you` : 'All clear'
+    document.getElementById('d-queue').innerHTML = queue.map((i, n) =>
+      `<div class="q ${n === current ? 'selected' : ''} ${done.has(i.id) ? 'done' : ''}" data-pick="${n}">
+        <div class="small muted">${label(i)}</div><div class="truncate">${esc(i.headline)}</div></div>`).join('')
+    document.getElementById('d-ambient').innerHTML = ambient()
+
+    const card = document.getElementById('d-card')
+    const mCard = document.getElementById('m-card')
+    const mActs = document.getElementById('m-actions')
+    document.getElementById('m-top').innerHTML = queue.map((i, n) => `<span class="dot ${done.has(i.id) ? 'done' : n === current ? 'on' : ''}"></span>`).join('') +
+      `<span class="spacer" style="flex:1"></span><span class="small muted">${left()} left</span>`
+
+    if (current === -1) {
+      card.innerHTML = `<h2>All clear</h2><p class="muted">Nothing needs you. ${b.underWay.length} under way, ${b.notStarted.length} waiting to start.</p>
+        <div class="row"><button>+ New work item</button><button class="ghost">Browse all work items</button></div>`
+      mCard.innerHTML = `<h2>All clear</h2><p class="muted">Nothing needs you right now.</p>`
+      mActs.innerHTML = `<button style="grid-column: 1 / -1">+ New work item</button>`
+    } else {
+      const i = queue[current]
+      const [a, s, main] = acts(i)
+      card.innerHTML = `
+        <div class="row"><span class="tag">${label(i)}</span><span class="small muted">${when(i)}</span><span class="spacer" style="flex:1"></span><span class="mono small muted">${i.id}</span></div>
+        <h2 style="margin:0">${esc(i.headline)}</h2>
+        <div class="small muted">${esc(i.workflow)}${i.child ? ` › ${esc(i.child)}` : ''}</div>
+        ${preview(i)}
+        ${i.kind !== 'failed' ? '<textarea rows="3" placeholder="Note for the worker (sent with Send back / Reply)"></textarea>' : ''}
+        <div class="decide">
+          <button class="primary" data-act="${main}">${main} <span class="kbd">enter</span></button>
+          <button data-act="${a}">${a}</button>
+          <button class="ghost" data-skip>${s} <span class="kbd">n</span></button>
+          <span class="spacer" style="flex:1"></span>
+          <button class="ghost">Open full run</button>
+          ${i.kind !== 'failed' ? '<span class="new">new</span>' : ''}
+        </div>`
+      mCard.innerHTML = `
+        <div class="row"><span class="tag">${label(i)}</span><span class="small muted">${when(i)}</span></div>
+        <h3 style="margin:0">${esc(i.headline)}</h3>
+        <div class="small muted">${esc(i.workflow)}</div>
+        ${preview(i)}
+        <button class="ghost" style="align-self:flex-start">Open full run</button>`
+      mActs.innerHTML = `<button data-act="${a}">${a}</button><button data-skip>${s}</button><button class="primary" data-act="${main}">${main}</button>`
+    }
+
+    const sheet = document.getElementById('m-sheet')
+    sheet.innerHTML = `<div class="grab" data-sheet><span class="small">▲ ${b.underWay.length} under way · ${b.notStarted.length} queued</span></div>
+      ${sheet.dataset.open === 'true' ? `<div class="body">${ambient()}</div>` : ''}`
+  }
+
+  document.body.addEventListener('click', (e) => {
+    const frame = e.target.closest('.desktop, .mobile')
+    if (!frame) return
+    if (e.target.closest('[data-pick]')) current = Number(e.target.closest('[data-pick]').dataset.pick)
+    else if (e.target.closest('[data-skip]')) advance(false)
+    else if (e.target.closest('[data-act]')) { toast(document.getElementById('mobile'), `${e.target.closest('[data-act]').dataset.act} ✓`); advance(true) }
+    else if (e.target.closest('[data-sheet]')) { const s = document.getElementById('m-sheet'); s.dataset.open = s.dataset.open === 'true' ? 'false' : 'true' }
+    else return
+    render()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'TEXTAREA' || current === -1) return
+    if (e.key === 'n') advance(false)
+    else if (e.key === 'Enter') advance(true)
+    else return
+    render()
+  })
+  render()
+</script>
+</body>
+</html>

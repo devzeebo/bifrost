@@ -14,6 +14,28 @@ export type TrackedWorkItem = {
   readonly holderId: string | null
 }
 
+export type WorkItemWaitingGate = {
+  readonly workItemId: string
+  readonly workItemTitle: string | null
+  readonly gateNodeId: string
+  readonly gateName: string
+  readonly stoppedAt: string
+}
+
+export type WorkItemStep = {
+  readonly index: number
+  readonly name: string
+}
+
+/** Board listing of a tracked work item with operator-facing signals. */
+export type WorkItemSummary = TrackedWorkItem & {
+  readonly title: string | null
+  readonly subtitle: string | null
+  readonly statusChangedAt: string | null
+  readonly currentStep: WorkItemStep | null
+  readonly waitingGates: readonly WorkItemWaitingGate[]
+}
+
 export type RunOutcome = 'succeeded' | 'failed' | 'abandoned'
 
 export type WorkItemRun = {

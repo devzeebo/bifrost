@@ -17,9 +17,16 @@ namespace Bifrost.DelegateWorkflow.Execution;
 /// Advances a delegate run one transition at a time. All run state is read from and written to the
 /// delegate root work item (<c>metadata.delegateExecutionState</c>); this handler keeps nothing between
 /// messages. A node with one outgoing connection advances directly; two or more ask the router.
+/// A gate re-runs its script every <c>pollIntervalSeconds</c> (default <see cref="GatePollInterval"/>)
+/// until it reports ready; it may then force the next target or narrow the router's choices
+/// (<see cref="DelegateExecutionState.NextRoute"/>).
 /// </summary>
 public static class AdvanceDelegateWorkflowExecutionHandler
 {
+    public static readonly TimeSpan GatePollInterval = TimeSpan.FromSeconds(
+        DelegateNodeDefaults.DefaultGatePollIntervalSeconds
+    );
+
     public static async Task Handle(
         AdvanceDelegateWorkflowExecution message,
         IQuerySession session,
@@ -28,6 +35,8 @@ public static class AdvanceDelegateWorkflowExecutionHandler
         INodeTransformerRunner transformers,
         IDelegateWorkflowRouter router,
         ISubWorkflowCatalog catalog,
+        IDelegateGateScriptRunner gates,
+        IDelegateAdvanceScheduler scheduler,
         IOptions<DelegateExecutionOptions> options
     )
     {
@@ -66,7 +75,21 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             DelegateExecutionState.TryRead(ledger.Metadata)
             ?? throw new InvalidOperationException($"Delegate work item {rootId} has no execution state.");
 
-        if (state.ActiveSubWorkItemId is { } subId)
+        if (state.ActiveKind == DelegateExecutionState.Kinds.Gate && state.ActiveNodeId is not null)
+        {
+            var opened = await EvaluateGate(rootId, snapshot, state, bus, gates, scheduler);
+            if (opened is null)
+            {
+                return;
+            }
+
+            await bus.Publish(
+                new WorkItemGateCleared { WorkItemId = rootId, GateNodeId = state.ActiveNodeId.Value }
+            );
+            state = opened;
+            ledger = await Persist(bus, rootId, state, $"open gate at step {state.Steps.Count - 1}");
+        }
+        else if (state.ActiveSubWorkItemId is { } subId)
         {
             var concluded = await ConcludeActive(rootId, subId, snapshot, state, bus, transformers);
             if (concluded is null)
@@ -87,6 +110,8 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             transformers,
             router,
             catalog,
+            gates,
+            scheduler,
             options.Value.MaxSteps
         );
     }
@@ -142,6 +167,14 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             CurrentValue = workItem,
         }.ToJson();
         await bus.ReplaceMetadata(rootId, metadata, "snapshot delegate workflow shape at start");
+        await bus.Publish(
+            new WorkItemDescribed
+            {
+                WorkItemId = rootId,
+                Title = snapshot.Name,
+                Subtitle = WorkItemDescribed.SubtitleFrom(ledger.Data),
+            }
+        );
         return await bus.TryGetLedger(rootId);
     }
 
@@ -225,6 +258,7 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             Index = state.Steps.Count,
             NodeId = node.Id,
             NodeName = node.Name,
+            Kind = DelegateExecutionState.Kinds.Workflow,
             WorkflowId = DelegateNodeDefaults.ReadWorkflowId(node),
             TriggeringPortId = state.TriggeringPortId,
             SubWorkItemId = subId,
@@ -232,19 +266,159 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             Output = value?.DeepClone(),
             Decision = state.ActiveDecision,
         };
-        return state with
+        return Completed(state, node, value, step);
+    }
+
+    /// <summary>
+    /// Runs the active gate's script; null while it waits (an advance is rescheduled) or after failing the root.
+    /// <paramref name="entering"/> marks the first evaluation, which announces the stop when the gate waits.
+    /// </summary>
+    static async Task<DelegateExecutionState?> EvaluateGate(
+        Guid rootId,
+        DelegateWorkflowSnapshot snapshot,
+        DelegateExecutionState state,
+        IBifrostBus bus,
+        IDelegateGateScriptRunner gates,
+        IDelegateAdvanceScheduler scheduler,
+        bool entering = false
+    )
+    {
+        var node = snapshot.NodeById(state.ActiveNodeId!.Value);
+        var port = node.Inputs.FirstOrDefault(p => p.Id == state.TriggeringPortId);
+        var inputs = new JsonObject
+        {
+            [port?.Name ?? DelegateNodeDefaults.InputPortBaseName] = state.ActiveInput?.DeepClone(),
+        };
+        var result = await gates.Run(DelegateNodeDefaults.ReadGateBody(node) ?? "", inputs);
+        if (!result.Succeeded)
+        {
+            await bus.FailRoot(rootId, $"Node '{node.Name}' {result.Error}");
+            return null;
+        }
+
+        if (!result.Ready)
+        {
+            if (entering)
+            {
+                await bus.Publish(
+                    new WorkItemStoppedAtGate
+                    {
+                        WorkItemId = rootId,
+                        GateNodeId = node.Id,
+                        GateName = node.Name,
+                        StoppedAt = DateTimeOffset.UtcNow,
+                    }
+                );
+            }
+
+            await scheduler.Schedule(
+                new AdvanceDelegateWorkflowExecution { RootWorkItemId = rootId },
+                DelegateNodeDefaults.ReadGatePollInterval(node)
+            );
+            return null;
+        }
+
+        var outPort = node.Outputs[0];
+        var value = state.ActiveInput?.DeepClone();
+        if (result.Outputs is { } outputs && outputs.TryGetPropertyValue(outPort.Name, out var set))
+        {
+            value = set?.DeepClone();
+            if (!TypeSchemaInstance.TryEvaluate(value, outPort.Schema, RepositoryForm.Either, out var detail))
+            {
+                await bus.FailRoot(
+                    rootId,
+                    $"Node '{node.Name}' gate output '{outPort.Name}' does not satisfy its output type: {detail}"
+                );
+                return null;
+            }
+        }
+
+        DelegateExecutionState.PendingRoute? route = null;
+        if (result.Navigate is { } navigate)
+        {
+            var outgoing = snapshot.Outgoing(node);
+            var references = navigate == DelegateGateResult.DecideNavigation ? result.Allowed ?? [] : [navigate];
+            var targets = new List<Guid>();
+            foreach (var reference in references)
+            {
+                var (target, problem) = ResolveTarget(outgoing, reference);
+                if (target is null)
+                {
+                    await bus.FailRoot(rootId, $"Node '{node.Name}' gate navigation {problem}");
+                    return null;
+                }
+
+                if (!targets.Contains(target.Id))
+                {
+                    targets.Add(target.Id);
+                }
+            }
+
+            route = navigate == DelegateGateResult.DecideNavigation
+                ? new DelegateExecutionState.PendingRoute { AllowedNodeIds = targets }
+                : new DelegateExecutionState.PendingRoute { ForcedNodeId = targets[0] };
+        }
+
+        var step = new DelegateExecutionState.Step
+        {
+            Index = state.Steps.Count,
+            NodeId = node.Id,
+            NodeName = node.Name,
+            Kind = DelegateExecutionState.Kinds.Gate,
+            TriggeringPortId = state.TriggeringPortId,
+            Input = state.ActiveInput?.DeepClone(),
+            Output = value?.DeepClone(),
+            Decision = state.ActiveDecision,
+        };
+        return Completed(state, node, value, step) with { NextRoute = route };
+    }
+
+    /// <summary>Matches a gate reference to an outgoing target by node id, then by case-insensitive name.</summary>
+    static (DelegateWorkflowNode? Target, string? Problem) ResolveTarget(
+        IReadOnlyList<(DelegateWorkflowConnection Connection, DelegateWorkflowNode Target, DelegateWorkflowPort Port)> outgoing,
+        string reference
+    )
+    {
+        var targets = outgoing.Select(o => o.Target).DistinctBy(t => t.Id).ToList();
+        if (Guid.TryParse(reference, out var id) && targets.FirstOrDefault(t => t.Id == id) is { } byId)
+        {
+            return (byId, null);
+        }
+
+        var byName = targets
+            .Where(t => string.Equals(t.Name.Trim(), reference.Trim(), StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        return byName.Count switch
+        {
+            1 => (byName[0], null),
+            0 => (
+                null,
+                $"'{reference}' is not a connected target; expected one of {string.Join(", ", targets.Select(t => $"'{t.Name}'"))}."
+            ),
+            _ => (null, $"'{reference}' matches more than one connected target; use a node id."),
+        };
+    }
+
+    static DelegateExecutionState Completed(
+        DelegateExecutionState state,
+        DelegateWorkflowNode node,
+        JsonNode? value,
+        DelegateExecutionState.Step step
+    ) =>
+        state with
         {
             CurrentNodeId = node.Id,
             CurrentValue = value,
             ActiveNodeId = null,
+            ActiveKind = null,
             TriggeringPortId = null,
             ActiveSubWorkItemId = null,
             ActiveInput = null,
             ActiveWorkItem = null,
             ActiveDecision = null,
+            NextRoute = null,
             Steps = [.. state.Steps, step],
         };
-    }
 
     static async Task Transition(
         Guid rootId,
@@ -255,6 +429,8 @@ public static class AdvanceDelegateWorkflowExecutionHandler
         INodeTransformerRunner transformers,
         IDelegateWorkflowRouter router,
         ISubWorkflowCatalog catalog,
+        IDelegateGateScriptRunner gates,
+        IDelegateAdvanceScheduler scheduler,
         int maxSteps
     )
     {
@@ -266,9 +442,35 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             return;
         }
 
+        var route = state.NextRoute;
+        state = state with { NextRoute = null };
+        if (route?.ForcedNodeId is { } forcedId)
+        {
+            outgoing = [.. outgoing.Where(o => o.Target.Id == forcedId)];
+        }
+        else if (route?.AllowedNodeIds is { } allowedIds)
+        {
+            outgoing = [.. outgoing.Where(o => allowedIds.Contains(o.Target.Id))];
+        }
+
+        if (outgoing.Count == 0)
+        {
+            await bus.FailRoot(rootId, $"Gate '{current.Name}' navigated to a node that is no longer connected.");
+            return;
+        }
+
         DelegateExecutionState.Decision? decision = null;
         var next = outgoing[0];
-        if (outgoing.Count > 1)
+        if (route is not null && outgoing.Count == 1)
+        {
+            decision = new DelegateExecutionState.Decision
+            {
+                Workflow = DelegateNodeDefaults.CandidateKey(next.Target),
+                Reasoning = $"Gate '{current.Name}' navigated to '{next.Target.Name}'.",
+                Forced = true,
+            };
+        }
+        else if (outgoing.Count > 1)
         {
             var candidates = outgoing.Select(o => Candidate(o.Target)).ToList();
             try
@@ -319,6 +521,43 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             return;
         }
 
+        if (DelegateNodeDefaults.IsGate(next.Target))
+        {
+            var waiting = state with
+            {
+                ActiveNodeId = next.Target.Id,
+                ActiveKind = DelegateExecutionState.Kinds.Gate,
+                TriggeringPortId = next.Port.Id,
+                ActiveSubWorkItemId = null,
+                ActiveInput = state.CurrentValue?.DeepClone(),
+                ActiveWorkItem = null,
+                ActiveDecision = decision,
+            };
+            await Persist(bus, rootId, waiting, $"wait at gate '{next.Target.Name}'");
+            await PublishProgressed(bus, rootId, state, next.Target);
+            var opened = await EvaluateGate(rootId, snapshot, waiting, bus, gates, scheduler, entering: true);
+            if (opened is null)
+            {
+                return;
+            }
+
+            var openedLedger = await Persist(bus, rootId, opened, $"open gate at step {opened.Steps.Count - 1}");
+            await Transition(
+                rootId,
+                openedLedger,
+                snapshot,
+                opened,
+                bus,
+                transformers,
+                router,
+                catalog,
+                gates,
+                scheduler,
+                maxSteps
+            );
+            return;
+        }
+
         var workItem = state.CurrentValue;
         if (DelegateNodeDefaults.ReadInputTransformer(next.Target, next.Port.Id) is { } body)
         {
@@ -343,6 +582,7 @@ public static class AdvanceDelegateWorkflowExecutionHandler
         var scheduled = state with
         {
             ActiveNodeId = next.Target.Id,
+            ActiveKind = DelegateExecutionState.Kinds.Workflow,
             TriggeringPortId = next.Port.Id,
             ActiveSubWorkItemId = subId,
             ActiveInput = state.CurrentValue?.DeepClone(),
@@ -350,17 +590,34 @@ public static class AdvanceDelegateWorkflowExecutionHandler
             ActiveDecision = decision,
         };
         await Persist(bus, rootId, scheduled, $"schedule node '{next.Target.Name}'");
+        await PublishProgressed(bus, rootId, state, next.Target);
         await ScheduleSubWorkflow(rootId, subId, next.Target, workItem.AsObject(), bus);
     }
 
+    static Task PublishProgressed(
+        IBifrostBus bus,
+        Guid rootId,
+        DelegateExecutionState state,
+        DelegateWorkflowNode node
+    ) =>
+        bus.Publish(
+            new WorkItemProgressed
+            {
+                WorkItemId = rootId,
+                StepIndex = state.Steps.Count,
+                StepName = node.Name,
+            }
+        );
+
     static RoutingCandidate Candidate(DelegateWorkflowNode target) =>
-        DelegateNodeDefaults.IsOutput(target)
-            ? new RoutingCandidate(DelegateNodeStyle.Output, target.Name, "Finish the delegate workflow with the current state as its output.")
-            : new RoutingCandidate(
-                DelegateNodeDefaults.ReadWorkflowId(target)!.Value.ToString("D"),
-                target.Name,
-                DelegateNodeDefaults.ReadDescription(target)
-            );
+        new(
+            DelegateNodeDefaults.CandidateKey(target),
+            target.Name,
+            DelegateNodeDefaults.IsOutput(target)
+                ? "Finish the delegate workflow with the current state as its output."
+                : DelegateNodeDefaults.ReadDescription(target)
+                    ?? (DelegateNodeDefaults.IsGate(target) ? "Wait at this gate before continuing." : null)
+        );
 
     static async Task<string?> CheckWorkItem(JsonNode? workItem, Guid workflowId, ISubWorkflowCatalog catalog)
     {

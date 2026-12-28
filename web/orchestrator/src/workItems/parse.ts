@@ -3,6 +3,9 @@ import type {
   TrackedWorkItemStatus,
   WorkItemRun,
   WorkItemRunDetail,
+  WorkItemStep,
+  WorkItemSummary,
+  WorkItemWaitingGate,
   RunExecutionLogs,
   RunOutcome,
 } from './types'
@@ -62,6 +65,70 @@ export const parseTrackedWorkItemList = (value: unknown): readonly TrackedWorkIt
     throw new TrackedWorkItemError('Tracked work item list was missing items')
   }
   return items.map(parseTrackedWorkItem)
+}
+
+const optionalString = (value: unknown): string | null =>
+  typeof value === 'string' && value.length > 0 ? value : null
+
+const parseWaitingGate = (value: unknown): WorkItemWaitingGate | null => {
+  if (!isRecord(value)) {
+    return null
+  }
+  const workItemId = value['workItemId']
+  const gateNodeId = value['gateNodeId']
+  const gateName = value['gateName']
+  const stoppedAt = value['stoppedAt']
+  if (
+    typeof workItemId !== 'string' ||
+    typeof gateNodeId !== 'string' ||
+    typeof gateName !== 'string' ||
+    typeof stoppedAt !== 'string'
+  ) {
+    return null
+  }
+  return {
+    workItemId,
+    workItemTitle: optionalString(value['workItemTitle']),
+    gateNodeId,
+    gateName,
+    stoppedAt,
+  }
+}
+
+const parseStep = (value: unknown): WorkItemStep | null => {
+  if (!isRecord(value)) {
+    return null
+  }
+  const index = value['index']
+  const name = value['name']
+  return typeof index === 'number' && typeof name === 'string' ? { index, name } : null
+}
+
+export const parseWorkItemSummary = (value: unknown): WorkItemSummary => {
+  const item = parseTrackedWorkItem(value)
+  const record = value as Record<string, unknown>
+  const gates = record['waitingGates']
+  return {
+    ...item,
+    title: optionalString(record['title']),
+    subtitle: optionalString(record['subtitle']),
+    statusChangedAt: optionalString(record['statusChangedAt']),
+    currentStep: parseStep(record['currentStep']),
+    waitingGates: Array.isArray(gates)
+      ? gates.map(parseWaitingGate).filter((gate): gate is WorkItemWaitingGate => gate !== null)
+      : [],
+  }
+}
+
+export const parseWorkItemSummaryList = (value: unknown): readonly WorkItemSummary[] => {
+  if (!isRecord(value)) {
+    throw new TrackedWorkItemError('Tracked work item list was not an object')
+  }
+  const items = value['items']
+  if (!Array.isArray(items)) {
+    throw new TrackedWorkItemError('Tracked work item list was missing items')
+  }
+  return items.map(parseWorkItemSummary)
 }
 
 export const parseWorkItemRun = (value: unknown): WorkItemRun => {

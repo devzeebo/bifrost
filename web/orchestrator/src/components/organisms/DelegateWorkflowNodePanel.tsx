@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react'
 import { normalizeTypeScript, prettyTypeScript } from '@bifrost-ai/type-schema'
 import {
+  buildDelegateGateSpec,
   buildExecuteWorkflowSpec,
   connectedInputUnion,
   DEFAULT_INPUT_TRANSFORMER,
   DEFAULT_OUTPUT_TRANSFORMER,
+  MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS,
+  readDelegateGateSpec,
   readExecuteWorkflowSpec,
   workItemSchema,
+  type DelegateGateSpecFields,
   type ExecuteWorkflowSpecFields,
 } from '../../delegateWorkflows/drawing'
 import { useSubWorkflowShape } from '../../delegateWorkflows/useSubWorkflowShape'
 import {
   EXECUTE_WORKFLOW_STYLE,
+  GATE_STYLE,
   isExecuteWorkflowNode,
+  isGateNode,
   isWorkflowOutputNode,
   isWorkItemInputNode,
   WORK_ITEM_INPUT_STYLE,
@@ -50,10 +56,13 @@ export const DelegateWorkflowNodePanel = (props: EditorNodePanelProps) => {
   if (isExecuteWorkflowNode(node)) {
     return <ExecuteWorkflowPanel key={node.id} {...props} node={node} />
   }
+  if (isGateNode(node)) {
+    return <GatePanel key={node.id} {...props} node={node} />
+  }
   return (
     <aside className={panelClass}>
       <p className="text-sm text-signal">
-        Delegate workflows only allow work item, execute workflow, and output nodes.
+        Delegate workflows only allow work item, execute workflow, gate, and output nodes.
       </p>
     </aside>
   )
@@ -347,6 +356,106 @@ const ExecuteWorkflowPanel = ({
     </aside>
   )
 }
+
+const GatePanel = ({ node, drawing, disabled, onChange, onDelete }: NodePanelProps) => {
+  const fields = readDelegateGateSpec(node.definition?.spec)
+  const outPort = node.outputs[0]
+
+  const commit = (patch: Partial<DelegateGateSpecFields>) =>
+    onChange({
+      ...node,
+      definition: { style: GATE_STYLE, spec: buildDelegateGateSpec({ ...fields, ...patch }) },
+    })
+
+  return (
+    <aside className={panelClass} data-gate-panel>
+      <div className="flex items-center justify-between gap-3">
+        <p className={labelClass}>Gate</p>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => onDelete(node.id)}
+          className="text-xs tracking-[0.16em] text-signal uppercase disabled:opacity-50"
+        >
+          Delete
+        </button>
+      </div>
+      <NameField node={node} disabled={disabled} onChange={onChange} />
+      <p className="text-sm text-muted">
+        Waits until the script reports ready, then forwards the value it sets on{' '}
+        <code className="font-mono text-xs">outputs.{outPort?.name ?? 'out'}</code>, or the incoming
+        value unchanged.
+      </p>
+      <p className="text-sm text-muted">
+        Return <code className="font-mono text-xs">navigate: 'Fix'</code> to go straight to a
+        connected node (by name or id), or{' '}
+        <code className="font-mono text-xs">navigate: 'decide'</code> with{' '}
+        <code className="font-mono text-xs">allowed: [...]</code> to let the router pick among those.
+        Without <code className="font-mono text-xs">navigate</code>, the router picks from every
+        connection.
+      </p>
+
+      <label className="flex flex-col gap-2">
+        <span className={labelClass}>Routing hint</span>
+        <textarea
+          value={fields.description}
+          disabled={disabled}
+          placeholder="When should this gate be next? Shown to the router when several branches are possible."
+          onChange={(event) => commit({ description: event.target.value })}
+          rows={3}
+          className="border border-line bg-ink px-3 py-2 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+        />
+      </label>
+
+      <label className="flex flex-col gap-2">
+        <span className={labelClass}>Re-check every (seconds)</span>
+        <input
+          type="number"
+          min={1}
+          max={MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS}
+          step={1}
+          value={fields.pollIntervalSeconds ?? ''}
+          disabled={disabled}
+          placeholder="1"
+          onChange={(event) =>
+            commit({
+              pollIntervalSeconds: event.target.value === '' ? null : Number(event.target.value),
+            })
+          }
+          className="border border-line bg-ink px-3 py-2 text-sm text-fg outline-none focus:border-signal-dim disabled:opacity-50"
+        />
+        {pollIntervalProblem(fields.pollIntervalSeconds) ? (
+          <p className="text-sm text-signal">{pollIntervalProblem(fields.pollIntervalSeconds)}</p>
+        ) : null}
+      </label>
+
+      <label className="flex flex-col gap-2">
+        <span className={labelClass}>Gate script</span>
+        <textarea
+          aria-label="Gate script"
+          value={fields.body}
+          disabled={disabled}
+          onChange={(event) => commit({ body: event.target.value })}
+          rows={10}
+          spellCheck={false}
+          className={codeClass}
+        />
+        {fields.body.trim() === '' ? (
+          <p className="text-sm text-signal">A gate needs a script.</p>
+        ) : null}
+      </label>
+
+      <TypeBlock label="inputs" schema={connectedInputUnion(node, drawing.connections)} />
+      <TypeBlock label={`${outPort?.name ?? 'out'} type (inherited)`} schema={outPort?.schema ?? 'unknown'} />
+    </aside>
+  )
+}
+
+const pollIntervalProblem = (seconds: number | null): string | null =>
+  seconds === null ||
+  (Number.isInteger(seconds) && seconds >= 1 && seconds <= MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS)
+    ? null
+    : `Use a whole number of seconds from 1 to ${MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS}.`
 
 const NameField = ({
   node,
