@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="logo.webp" alt="OrchestrAIon" width="280" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo-dark.webp" />
+    <source media="(prefers-color-scheme: light)" srcset="logo.webp" />
+    <img src="logo.webp" alt="OrchestrAIon" width="280" />
+  </picture>
 </p>
 
 # OrchestrAIon
