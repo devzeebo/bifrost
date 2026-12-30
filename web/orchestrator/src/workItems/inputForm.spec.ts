@@ -1,4 +1,4 @@
-import { parseType } from '@bifrost-ai/type-schema'
+import { parseType } from '@orchestraion/type-schema'
 import { describe, expect } from 'vitest'
 import test from 'vitest-gwt'
 import type { WorkflowDrawing } from '../workflows/types'

@@ -18,7 +18,7 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"],
     "paths": {
-      "@bifrost-ai/type-schema": ["../../lib/type-schema/src/index.ts"]
+      "@orchestraion/type-schema": ["../../lib/type-schema/src/index.ts"]
     }
   },
   "include": ["src", "../../lib/type-schema/src"]

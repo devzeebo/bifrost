@@ -1,4 +1,4 @@
-import { defineTool } from "@bifrost-ai/tools";
+import { defineTool } from "@orchestraion/tools";
 
 import { createCodegraphRunner, type CodegraphDeps, type CodegraphRunner } from "./codegraphCli.ts";
 

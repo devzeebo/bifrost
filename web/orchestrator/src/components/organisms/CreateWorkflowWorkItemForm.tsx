@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { revalidateLogic, useForm } from '@tanstack/react-form'
-import type { TypeNode } from '@bifrost-ai/type-schema'
+import type { TypeNode } from '@orchestraion/type-schema'
 import { delegateWorkflowApi } from '../../delegateWorkflows/api'
 import { workflowApi } from '../../workflows/api'
 import type { WorkflowSummary } from '../../workflows/types'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { normalizeTypeScript, prettyTypeScript } from '@bifrost-ai/type-schema'
+import { normalizeTypeScript, prettyTypeScript } from '@orchestraion/type-schema'
 import {
   buildDelegateGateSpec,
   buildExecuteWorkflowSpec,

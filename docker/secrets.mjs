@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto'
 import net from 'node:net'
 
-const defaultSocketPath = '/run/bifrost/secrets.sock'
+const defaultSocketPath = '/run/orchestraion/secrets.sock'
 const subtle = webcrypto.subtle
 const rsaAlgorithm = {
   name: 'RSA-OAEP',
@@ -17,7 +17,7 @@ const rsaAlgorithm = {
  */
 export async function withSecret(name, optionsOrHandler, maybeHandler) {
   const { options, handler } = resolveCall(name, optionsOrHandler, maybeHandler)
-  const socketPath = process.env.BIFROST_SECRETS_SOCKET?.trim() || defaultSocketPath
+  const socketPath = process.env.ORCHESTRAION_SECRETS_SOCKET?.trim() || defaultSocketPath
   const value = await requestSecret(socketPath, options.name, options.projectId)
   return await handler(value)
 }

@@ -511,7 +511,7 @@ function expect_node_target_error(this: Context) {
 }
 
 function expect_file_escape_error(this: Context) {
-  expect_error(this, "file must resolve under BIFROST_WORKSPACE");
+  expect_error(this, "file must resolve under ORCHESTRAION_WORKSPACE");
 }
 
 function expect_affected_files_error(this: Context) {

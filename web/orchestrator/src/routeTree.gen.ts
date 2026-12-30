@@ -15,6 +15,7 @@ import { Route as ProjectsRouteImport } from './routes/projects'
 import { Route as SecretsRouteImport } from './routes/secrets'
 import { Route as SkillsRouteImport } from './routes/skills'
 import { Route as UsageRouteImport } from './routes/usage'
+import { Route as WebhooksRouteImport } from './routes/webhooks'
 import { Route as WorkflowsRouteImport } from './routes/workflows'
 import { Route as DelegateWorkflowsIndexRouteImport } from './routes/delegate-workflows.index'
 import { Route as DelegateWorkflowsDelegateWorkflowIdRouteImport } from './routes/delegate-workflows.$delegateWorkflowId'
@@ -27,6 +28,9 @@ import { Route as SecretsSecretIdRouteImport } from './routes/secrets.$secretId'
 import { Route as SkillsIndexRouteImport } from './routes/skills.index'
 import { Route as SkillsCapabilityIdRouteImport } from './routes/skills.$capabilityId'
 import { Route as SkillsNewRouteImport } from './routes/skills.new'
+import { Route as WebhooksIndexRouteImport } from './routes/webhooks.index'
+import { Route as WebhooksRuleIdRouteImport } from './routes/webhooks.$ruleId'
+import { Route as WebhooksNewRouteImport } from './routes/webhooks.new'
 import { Route as WorkItemsIndexRouteImport } from './routes/work-items.index'
 import { Route as WorkItemsWorkItemIdRouteImport } from './routes/work-items.$workItemId'
 import { Route as WorkflowsIndexRouteImport } from './routes/workflows.index'
@@ -61,6 +65,11 @@ const SkillsRoute = SkillsRouteImport.update({
 const UsageRoute = UsageRouteImport.update({
   id: '/usage',
   path: '/usage',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const WebhooksRoute = WebhooksRouteImport.update({
+  id: '/webhooks',
+  path: '/webhooks',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WorkflowsRoute = WorkflowsRouteImport.update({
@@ -124,6 +133,21 @@ const SkillsNewRoute = SkillsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => SkillsRoute,
 } as any)
+const WebhooksIndexRoute = WebhooksIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => WebhooksRoute,
+} as any)
+const WebhooksRuleIdRoute = WebhooksRuleIdRouteImport.update({
+  id: '/$ruleId',
+  path: '/$ruleId',
+  getParentRoute: () => WebhooksRoute,
+} as any)
+const WebhooksNewRoute = WebhooksNewRouteImport.update({
+  id: '/new',
+  path: '/new',
+  getParentRoute: () => WebhooksRoute,
+} as any)
 const WorkItemsIndexRoute = WorkItemsIndexRouteImport.update({
   id: '/work-items/',
   path: '/work-items/',
@@ -157,6 +181,7 @@ export interface FileRoutesByFullPath {
   '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
+  '/webhooks': typeof WebhooksRouteWithChildren
   '/workflows': typeof WorkflowsRouteWithChildren
   '/delegate-workflows/$delegateWorkflowId': typeof DelegateWorkflowsDelegateWorkflowIdRoute
   '/delegate-workflows/new': typeof DelegateWorkflowsNewRoute
@@ -165,6 +190,8 @@ export interface FileRoutesByFullPath {
   '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
+  '/webhooks/$ruleId': typeof WebhooksRuleIdRoute
+  '/webhooks/new': typeof WebhooksNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
@@ -172,6 +199,7 @@ export interface FileRoutesByFullPath {
   '/projects/': typeof ProjectsIndexRoute
   '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/webhooks/': typeof WebhooksIndexRoute
   '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
@@ -185,6 +213,8 @@ export interface FileRoutesByTo {
   '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
+  '/webhooks/$ruleId': typeof WebhooksRuleIdRoute
+  '/webhooks/new': typeof WebhooksNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
@@ -192,6 +222,7 @@ export interface FileRoutesByTo {
   '/projects': typeof ProjectsIndexRoute
   '/secrets': typeof SecretsIndexRoute
   '/skills': typeof SkillsIndexRoute
+  '/webhooks': typeof WebhooksIndexRoute
   '/work-items': typeof WorkItemsIndexRoute
   '/workflows': typeof WorkflowsIndexRoute
 }
@@ -203,6 +234,7 @@ export interface FileRoutesById {
   '/secrets': typeof SecretsRouteWithChildren
   '/skills': typeof SkillsRouteWithChildren
   '/usage': typeof UsageRoute
+  '/webhooks': typeof WebhooksRouteWithChildren
   '/workflows': typeof WorkflowsRouteWithChildren
   '/delegate-workflows/$delegateWorkflowId': typeof DelegateWorkflowsDelegateWorkflowIdRoute
   '/delegate-workflows/new': typeof DelegateWorkflowsNewRoute
@@ -211,6 +243,8 @@ export interface FileRoutesById {
   '/secrets/$secretId': typeof SecretsSecretIdRoute
   '/skills/$capabilityId': typeof SkillsCapabilityIdRoute
   '/skills/new': typeof SkillsNewRoute
+  '/webhooks/$ruleId': typeof WebhooksRuleIdRoute
+  '/webhooks/new': typeof WebhooksNewRoute
   '/work-items/$workItemId': typeof WorkItemsWorkItemIdRoute
   '/workflows/$workflowId': typeof WorkflowsWorkflowIdRoute
   '/workflows/new': typeof WorkflowsNewRoute
@@ -218,6 +252,7 @@ export interface FileRoutesById {
   '/projects/': typeof ProjectsIndexRoute
   '/secrets/': typeof SecretsIndexRoute
   '/skills/': typeof SkillsIndexRoute
+  '/webhooks/': typeof WebhooksIndexRoute
   '/work-items/': typeof WorkItemsIndexRoute
   '/workflows/': typeof WorkflowsIndexRoute
 }
@@ -230,6 +265,7 @@ export interface FileRouteTypes {
     | '/secrets'
     | '/skills'
     | '/usage'
+    | '/webhooks'
     | '/workflows'
     | '/delegate-workflows/$delegateWorkflowId'
     | '/delegate-workflows/new'
@@ -238,6 +274,8 @@ export interface FileRouteTypes {
     | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
+    | '/webhooks/$ruleId'
+    | '/webhooks/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
@@ -245,6 +283,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/secrets/'
     | '/skills/'
+    | '/webhooks/'
     | '/work-items/'
     | '/workflows/'
   fileRoutesByTo: FileRoutesByTo
@@ -258,6 +297,8 @@ export interface FileRouteTypes {
     | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
+    | '/webhooks/$ruleId'
+    | '/webhooks/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
@@ -265,6 +306,7 @@ export interface FileRouteTypes {
     | '/projects'
     | '/secrets'
     | '/skills'
+    | '/webhooks'
     | '/work-items'
     | '/workflows'
   id:
@@ -275,6 +317,7 @@ export interface FileRouteTypes {
     | '/secrets'
     | '/skills'
     | '/usage'
+    | '/webhooks'
     | '/workflows'
     | '/delegate-workflows/$delegateWorkflowId'
     | '/delegate-workflows/new'
@@ -283,6 +326,8 @@ export interface FileRouteTypes {
     | '/secrets/$secretId'
     | '/skills/$capabilityId'
     | '/skills/new'
+    | '/webhooks/$ruleId'
+    | '/webhooks/new'
     | '/work-items/$workItemId'
     | '/workflows/$workflowId'
     | '/workflows/new'
@@ -290,6 +335,7 @@ export interface FileRouteTypes {
     | '/projects/'
     | '/secrets/'
     | '/skills/'
+    | '/webhooks/'
     | '/work-items/'
     | '/workflows/'
   fileRoutesById: FileRoutesById
@@ -301,6 +347,7 @@ export interface RootRouteChildren {
   SecretsRoute: typeof SecretsRouteWithChildren
   SkillsRoute: typeof SkillsRouteWithChildren
   UsageRoute: typeof UsageRoute
+  WebhooksRoute: typeof WebhooksRouteWithChildren
   WorkflowsRoute: typeof WorkflowsRouteWithChildren
   WorkItemsWorkItemIdRoute: typeof WorkItemsWorkItemIdRoute
   WorkItemsIndexRoute: typeof WorkItemsIndexRoute
@@ -348,6 +395,13 @@ declare module '@tanstack/react-router' {
       path: '/usage'
       fullPath: '/usage'
       preLoaderRoute: typeof UsageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/webhooks': {
+      id: '/webhooks'
+      path: '/webhooks'
+      fullPath: '/webhooks'
+      preLoaderRoute: typeof WebhooksRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/workflows': {
@@ -433,6 +487,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/skills/new'
       preLoaderRoute: typeof SkillsNewRouteImport
       parentRoute: typeof SkillsRoute
+    }
+    '/webhooks/': {
+      id: '/webhooks/'
+      path: '/'
+      fullPath: '/webhooks/'
+      preLoaderRoute: typeof WebhooksIndexRouteImport
+      parentRoute: typeof WebhooksRoute
+    }
+    '/webhooks/$ruleId': {
+      id: '/webhooks/$ruleId'
+      path: '/$ruleId'
+      fullPath: '/webhooks/$ruleId'
+      preLoaderRoute: typeof WebhooksRuleIdRouteImport
+      parentRoute: typeof WebhooksRoute
+    }
+    '/webhooks/new': {
+      id: '/webhooks/new'
+      path: '/new'
+      fullPath: '/webhooks/new'
+      preLoaderRoute: typeof WebhooksNewRouteImport
+      parentRoute: typeof WebhooksRoute
     }
     '/work-items/': {
       id: '/work-items/'
@@ -532,6 +607,22 @@ const SkillsRouteChildren: SkillsRouteChildren = {
 const SkillsRouteWithChildren =
   SkillsRoute._addFileChildren(SkillsRouteChildren)
 
+interface WebhooksRouteChildren {
+  WebhooksRuleIdRoute: typeof WebhooksRuleIdRoute
+  WebhooksNewRoute: typeof WebhooksNewRoute
+  WebhooksIndexRoute: typeof WebhooksIndexRoute
+}
+
+const WebhooksRouteChildren: WebhooksRouteChildren = {
+  WebhooksRuleIdRoute: WebhooksRuleIdRoute,
+  WebhooksNewRoute: WebhooksNewRoute,
+  WebhooksIndexRoute: WebhooksIndexRoute,
+}
+
+const WebhooksRouteWithChildren = WebhooksRoute._addFileChildren(
+  WebhooksRouteChildren,
+)
+
 interface WorkflowsRouteChildren {
   WorkflowsWorkflowIdRoute: typeof WorkflowsWorkflowIdRoute
   WorkflowsNewRoute: typeof WorkflowsNewRoute
@@ -555,6 +646,7 @@ const rootRouteChildren: RootRouteChildren = {
   SecretsRoute: SecretsRouteWithChildren,
   SkillsRoute: SkillsRouteWithChildren,
   UsageRoute: UsageRoute,
+  WebhooksRoute: WebhooksRouteWithChildren,
   WorkflowsRoute: WorkflowsRouteWithChildren,
   WorkItemsWorkItemIdRoute: WorkItemsWorkItemIdRoute,
   WorkItemsIndexRoute: WorkItemsIndexRoute,

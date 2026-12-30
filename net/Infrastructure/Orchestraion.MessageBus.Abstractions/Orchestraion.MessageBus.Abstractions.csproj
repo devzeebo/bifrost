@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion.MessageBus</RootNamespace>
+    <Description>
+      Orchestraion message bus abstractions: IOrchestraionBus for planes, IMessageBusProvider for broker
+      sidecars, and the RPC wire contracts that connect them.
+    </Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference
+      Include="Microsoft.Extensions.DependencyInjection.Abstractions"
+      Version="10.0.0"
+    />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Orchestraion.Rpc.Abstractions\Orchestraion.Rpc.Abstractions.csproj" />
+    <ProjectReference
+      Include="..\Orchestraion.Rpc.Generators\Orchestraion.Rpc.Generators.csproj"
+      OutputItemType="Analyzer"
+      ReferenceOutputAssembly="false"
+    />
+  </ItemGroup>
+</Project>

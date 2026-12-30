@@ -166,7 +166,7 @@ function the_node_exposes_the_running_face(this: Context) {
   const node = document.querySelector(`[data-workflow-node="${nodeId}"]`);
   expect(node).not.toBeNull();
   expect(node!.getAttribute("data-execution-face")).toBe("running");
-  expect(node!.className).toContain("animate-bifrost-pulse");
+  expect(node!.className).toContain("animate-orchestraion-pulse");
 }
 
 function the_canvas_renders_in_edit_mode(this: Context) {

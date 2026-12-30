@@ -1,10 +1,7 @@
 import { describe, expect } from "vite-plus/test";
 import test, { withAspect } from "vitest-gwt";
 
-import {
-  createWriteFile,
-  type WriteFileArgs,
-} from "./writeFile.ts";
+import { createWriteFile, type WriteFileArgs } from "./writeFile.ts";
 
 describe("writeFile", () => {
   withAspect(
@@ -112,5 +109,5 @@ function result_names_relative_path(this: Context) {
 
 function expect_escape_error(this: Context) {
   expect(this.error).toBeInstanceOf(Error);
-  expect(this.error?.message).toBe("path must resolve under BIFROST_WORKSPACE");
+  expect(this.error?.message).toBe("path must resolve under ORCHESTRAION_WORKSPACE");
 }

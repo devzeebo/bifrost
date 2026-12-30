@@ -1,4 +1,4 @@
-import { parseType, toJsonSchema, typeDescription } from "@bifrost-ai/tools";
+import { parseType, toJsonSchema, typeDescription } from "@orchestraion/tools";
 
 export type PortSchema = {
   readonly name: string;

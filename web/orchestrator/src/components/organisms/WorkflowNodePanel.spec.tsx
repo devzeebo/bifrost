@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, vi } from 'vitest'
 import test, { withAspect } from 'vitest-gwt'
-import { BIFROST_NODE_IMAGE, createBlankNode } from '../../workflows/drawing'
+import { ORCHESTRAION_NODE_IMAGE, createBlankNode } from '../../workflows/drawing'
 import type { WorkflowNode } from '../../workflows/types'
 import { WorkflowNodePanel } from './WorkflowNodePanel'
 
@@ -112,7 +112,7 @@ function a_script_node(this: Context) {
     }),
     definition: {
       style: 'script',
-      spec: { image: BIFROST_NODE_IMAGE, body: 'return 1' },
+      spec: { image: ORCHESTRAION_NODE_IMAGE, body: 'return 1' },
     },
   }
 }
@@ -152,7 +152,7 @@ function the_body_is_changed() {
 
 function image_and_body_fields_are_shown() {
   expect(screen.getByText('Image')).toBeInTheDocument()
-  expect(screen.getByDisplayValue(BIFROST_NODE_IMAGE)).toBeInTheDocument()
+  expect(screen.getByDisplayValue(ORCHESTRAION_NODE_IMAGE)).toBeInTheDocument()
   expect(screen.getByText('Body')).toBeInTheDocument()
   expect(screen.getByDisplayValue('return 1')).toBeInTheDocument()
 }
@@ -166,7 +166,7 @@ function on_change_received_script_body(this: Context) {
   const last = this.onChange.mock.calls.at(-1)?.[0]
   expect(last?.definition).toEqual({
     style: 'script',
-    spec: { image: BIFROST_NODE_IMAGE, body: 'return 2' },
+    spec: { image: ORCHESTRAION_NODE_IMAGE, body: 'return 2' },
   })
 }
 

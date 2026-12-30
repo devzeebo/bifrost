@@ -1,4 +1,9 @@
-import { prepareEngines, receiveEngines, type Engine, type EngineCall } from "@bifrost-ai/engines";
+import {
+  prepareEngines,
+  receiveEngines,
+  type Engine,
+  type EngineCall,
+} from "@orchestraion/engines";
 import OpenAI from "openai";
 
 import type { ModelClient } from "./modelClient.ts";

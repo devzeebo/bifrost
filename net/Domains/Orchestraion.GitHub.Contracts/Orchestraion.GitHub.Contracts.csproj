@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion.GitHub.Contracts</RootNamespace>
+    <Description>GitHub webhook delivery events published after signature verification.</Description>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,30 @@
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion</RootNamespace>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+    <UserSecretsId>orchestraion</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="JsonSchema.Net" Version="9.6.0" />
+    <PackageReference Include="Marten" Version="9.33.0" />
+    <PackageReference Include="Npgsql" Version="9.0.4" />
+    <PackageReference Include="WolverineFx" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Http" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Marten" Version="6.36.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Orchestraion.DelegateWorkflow.Contracts\Orchestraion.DelegateWorkflow.Contracts.csproj" />
+    <ProjectReference Include="..\Orchestraion.Orchestrator.Contracts\Orchestraion.Orchestrator.Contracts.csproj" />
+    <ProjectReference Include="..\Orchestraion.WorkItems.Contracts\Orchestraion.WorkItems.Contracts.csproj" />
+    <ProjectReference Include="..\Orchestraion.Workflows.Contracts\Orchestraion.Workflows.Contracts.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Configuration\Orchestraion.Configuration.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Abstractions\Orchestraion.MessageBus.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Wolverine\Orchestraion.MessageBus.Wolverine.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Rpc\Orchestraion.Rpc.csproj" />
+  </ItemGroup>
+</Project>

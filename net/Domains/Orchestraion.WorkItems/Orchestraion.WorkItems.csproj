@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion</RootNamespace>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Marten" Version="9.33.0" />
+    <PackageReference Include="WolverineFx" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Http" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Marten" Version="6.36.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Orchestraion.WorkItems.Contracts\Orchestraion.WorkItems.Contracts.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Configuration\Orchestraion.Configuration.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Abstractions\Orchestraion.MessageBus.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Rpc\Orchestraion.Rpc.csproj" />
+  </ItemGroup>
+</Project>

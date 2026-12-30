@@ -1,7 +1,7 @@
 import { mkdir, writeFile as writeFileFs } from "node:fs/promises";
 import path from "node:path";
 
-import { defineTool } from "@bifrost-ai/tools";
+import { defineTool } from "@orchestraion/tools";
 
 export type WriteFileArgs = {
   readonly path: string;
@@ -15,15 +15,12 @@ export type WriteFileDeps = {
 };
 
 const readWorkspaceRoot = (override?: string): string => {
-  const fromEnv = process.env.BIFROST_WORKSPACE?.trim();
+  const fromEnv = process.env.ORCHESTRAION_WORKSPACE?.trim();
   const root = override?.trim() || fromEnv || process.cwd();
   return path.resolve(root);
 };
 
-const resolveUnderWorkspace = (
-  workspaceRoot: string,
-  filePath: string,
-): string => {
+const resolveUnderWorkspace = (workspaceRoot: string, filePath: string): string => {
   const trimmed = filePath.trim();
   if (!trimmed) {
     throw new Error("path is required");
@@ -34,10 +31,10 @@ const resolveUnderWorkspace = (
     : path.resolve(workspaceRoot, trimmed);
   const relative = path.relative(workspaceRoot, candidate);
   if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("path must resolve under BIFROST_WORKSPACE");
+    throw new Error("path must resolve under ORCHESTRAION_WORKSPACE");
   }
   if (relative === "") {
-    throw new Error("path must be a file under BIFROST_WORKSPACE");
+    throw new Error("path must be a file under ORCHESTRAION_WORKSPACE");
   }
   return candidate;
 };
@@ -73,8 +70,7 @@ export const createWriteFile = (deps: WriteFileDeps = {}) => {
 
   return defineTool<WriteFileArgs>({
     name: "write_file",
-    description:
-      "Write a UTF-8 file under the workspace root (creates parent directories)",
+    description: "Write a UTF-8 file under the workspace root (creates parent directories)",
     parameters: "{ path: string; content: string }",
     execute,
   });

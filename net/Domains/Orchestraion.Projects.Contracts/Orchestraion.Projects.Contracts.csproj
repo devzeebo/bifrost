@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion.Projects.Contracts</RootNamespace>
+    <Description>Projects API contracts: projects and repositories, nested Command/Query/Response per operation.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Abstractions\Orchestraion.MessageBus.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

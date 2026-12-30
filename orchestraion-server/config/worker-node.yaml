@@ -1,0 +1,24 @@
+# Mounted into the worker-node container at /etc/orchestraion/config.yaml.
+# Under Sysbox DinD, HostDirectory must match the compose bind-mount of host ~/.ssh
+# at the same absolute path so nested docker -v resolves inside the worker.
+Orchestraion:
+  Harness:
+    # Wall-clock ceiling per node (script docker run / harness). Kills the workload on expiry.
+    ExecutionTimeout: "00:10:00"
+  Docker:
+    Ssh:
+      HostDirectory: /home/devzeebo/.ssh
+      Keys:
+        - improving
+        - github_ed25519
+      Config: |
+        Host improving
+          HostName ssh.dev.azure.com
+          User git
+          IdentityFile /root/.ssh/improving
+          IdentitiesOnly yes
+        Host github.com
+          HostName github.com
+          User git
+          IdentityFile /root/.ssh/github_ed25519
+          IdentitiesOnly yes

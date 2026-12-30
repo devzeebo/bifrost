@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Smoke-test a script node against a running bifrost-server compose stack.
- * Loads bifrost-server/.env (via dotenv from web/orchestrator), creates a work
+ * Smoke-test a script node against a running orchestraion-server compose stack.
+ * Loads orchestraion-server/.env (via dotenv from web/orchestrator), creates a work
  * item with data.node, tracks it, and polls until succeed/fail.
  */
 import { createRequire } from "node:module";
@@ -13,8 +13,8 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
-const COMPOSE_ENV = path.join(ROOT, "bifrost-server", ".env");
-const DEFAULT_WORKSPACES_ROOT = path.join(ROOT, ".bifrost-workspaces");
+const COMPOSE_ENV = path.join(ROOT, "orchestraion-server", ".env");
+const DEFAULT_WORKSPACES_ROOT = path.join(ROOT, ".orchestraion-workspaces");
 const DEFAULT_BODY = "export const handler = () => ({ outVar: 2 + 2 });";
 
 const requireFromOrchestrator = createRequire(
@@ -26,14 +26,14 @@ function usage() {
   const name = path.basename(fileURLToPath(import.meta.url));
   console.log(`Usage: ${name} [--body-file PATH] [--workflow-id GUID]
 
-Loads values from bifrost-server/.env (shell env wins over .env).
+Loads values from orchestraion-server/.env (shell env wins over .env).
 
 Environment (after .env):
   WORK_ITEMS_URL
   ORCHESTRATOR_URL
   WORKFLOWS_URL
   TIMEOUT_SECS
-  BIFROST_WORKSPACES_HOST_PATH
+  ORCHESTRAION_WORKSPACES_HOST_PATH
 
 Examples:
   ${name}
@@ -73,7 +73,7 @@ async function ensureWorkspacesEnv() {
   loadDotenv({ path: COMPOSE_ENV, quiet: true });
 
   const pathValue =
-    process.env.BIFROST_WORKSPACES_HOST_PATH?.trim() || DEFAULT_WORKSPACES_ROOT;
+    process.env.ORCHESTRAION_WORKSPACES_HOST_PATH?.trim() || DEFAULT_WORKSPACES_ROOT;
 
   await fs.mkdir(pathValue, { recursive: true });
 
@@ -95,22 +95,22 @@ async function ensureWorkspacesEnv() {
     .split(/\r?\n/)
     .filter(
       (line) =>
-        line.length > 0 && !line.startsWith("BIFROST_WORKSPACES_HOST_PATH="),
+        line.length > 0 && !line.startsWith("ORCHESTRAION_WORKSPACES_HOST_PATH="),
     );
   const alreadySet = existing
     .split(/\r?\n/)
-    .some((line) => line.startsWith("BIFROST_WORKSPACES_HOST_PATH="));
-  lines.push(`BIFROST_WORKSPACES_HOST_PATH=${pathValue}`);
+    .some((line) => line.startsWith("ORCHESTRAION_WORKSPACES_HOST_PATH="));
+  lines.push(`ORCHESTRAION_WORKSPACES_HOST_PATH=${pathValue}`);
   await fs.writeFile(COMPOSE_ENV, `${lines.join("\n")}\n`, "utf8");
 
   // Keep process.env aligned; do not override unrelated shell exports on reload.
   loadDotenv({ path: COMPOSE_ENV, override: false, quiet: true });
-  process.env.BIFROST_WORKSPACES_HOST_PATH = pathValue;
+  process.env.ORCHESTRAION_WORKSPACES_HOST_PATH = pathValue;
 
   if (!alreadySet) {
     console.log(`wrote ${COMPOSE_ENV}`);
   }
-  console.log(`BIFROST_WORKSPACES_HOST_PATH=${pathValue}`);
+  console.log(`ORCHESTRAION_WORKSPACES_HOST_PATH=${pathValue}`);
   return pathValue;
 }
 
@@ -122,7 +122,7 @@ function envConfig() {
     workflowsUrl: process.env.WORKFLOWS_URL?.trim() || "http://localhost:8083",
     timeoutSecs: Number(process.env.TIMEOUT_SECS?.trim() || "60") || 60,
     workspacesRoot:
-      process.env.BIFROST_WORKSPACES_HOST_PATH?.trim() ||
+      process.env.ORCHESTRAION_WORKSPACES_HOST_PATH?.trim() ||
       DEFAULT_WORKSPACES_ROOT,
   };
 }
@@ -174,7 +174,7 @@ async function resolveBodyAndImage({ bodyFile, workflowId, workflowsUrl }) {
       ? bodyFile
       : path.resolve(process.cwd(), bodyFile);
     const body = await fs.readFile(absolute, "utf8");
-    return { body, image: "bifrost/node" };
+    return { body, image: "orchestraion/node" };
   }
 
   if (workflowId) {
@@ -200,7 +200,7 @@ async function resolveBodyAndImage({ bodyFile, workflowId, workflowsUrl }) {
       }
       const spec = pick(definition, "spec", "Spec") || {};
       const body = pick(spec, "body", "Body");
-      const image = pick(spec, "image", "Image") || "bifrost/node";
+      const image = pick(spec, "image", "Image") || "orchestraion/node";
       if (!body || !String(body).trim()) {
         throw new Error("script node has empty body");
       }
@@ -212,50 +212,66 @@ async function resolveBodyAndImage({ bodyFile, workflowId, workflowsUrl }) {
     throw new Error(`workflow ${workflowId} has no script node`);
   }
 
-  return { body: DEFAULT_BODY, image: "bifrost/node" };
+  return { body: DEFAULT_BODY, image: "orchestraion/node" };
 }
 
-async function findOutputs(workspacesRoot, sinceMs) {
-  let entries;
-  try {
-    entries = await fs.readdir(workspacesRoot, { withFileTypes: true });
-  } catch {
-    return null;
+async function printOutcome(cfg, workItemId) {
+  const item = await httpJson(
+    "QUERY",
+    `${cfg.workItemsUrl}/get-work-item/${workItemId}`,
+    {},
+  );
+  if (item.status === 200) {
+    const data = pick(item.body, "data", "Data") || {};
+    const outputs = pick(data, "outputs", "Outputs");
+    console.log("outputs:");
+    console.log(JSON.stringify(outputs ?? data, null, 2));
+  } else {
+    console.error(`get-work-item HTTP ${item.status}: ${item.text}`);
   }
 
-  const candidates = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) {
+  const runs = await httpJson(
+    "QUERY",
+    `${cfg.orchestratorUrl}/list-runs-for-work-item`,
+    { workItemId },
+  );
+  if (runs.status !== 200) {
+    return;
+  }
+  const items = pick(runs.body, "items", "Items") || [];
+  for (const run of items) {
+    const runId = pick(run, "id", "Id");
+    if (!runId) {
       continue;
     }
-    const outputsPath = path.join(workspacesRoot, entry.name, "outputs.json");
-    try {
-      const stat = await fs.stat(outputsPath);
-      candidates.push({ mtime: stat.mtimeMs, outputsPath });
-    } catch {
-      // missing
+    const detail = await httpJson(
+      "QUERY",
+      `${cfg.orchestratorUrl}/get-run/${runId}`,
+      {},
+    );
+    if (detail.status !== 200) {
+      continue;
     }
+    const data = pick(detail.body, "data", "Data") || {};
+    const execution = pick(data, "execution", "Execution");
+    if (!execution) {
+      continue;
+    }
+    console.log(`run ${runId} execution:`);
+    console.log(JSON.stringify(execution, null, 2));
   }
-
-  const recent = candidates.filter((c) => c.mtime + 1 >= sinceMs);
-  const pool = recent.length > 0 ? recent : candidates;
-  if (pool.length === 0) {
-    return null;
-  }
-  pool.sort((a, b) => b.mtime - a.mtime);
-  return pool[0].outputsPath;
 }
 
 async function printDiagnostics(orchestratorUrl, workItemId, status) {
   console.error(`\n--- diagnostics (status=${status}) ---`);
   console.error("Hints:");
   console.error("  - worker-node container is up (runtime sysbox-runc)");
-  console.error("  - worker-bus has /run/bifrost/bus.sock");
+  console.error("  - worker-bus has /run/orchestraion/bus.sock");
   console.error(
-    "  - bifrost-server/.env sets absolute BIFROST_WORKSPACES_HOST_PATH",
+    "  - orchestraion-server/.env sets absolute ORCHESTRAION_WORKSPACES_HOST_PATH",
   );
   console.error(
-    "  - bifrost/node is loaded in worker DinD (docker compose exec worker-node docker images)",
+    "  - orchestraion/node is loaded in worker DinD (docker compose exec worker-node docker images)",
   );
 
   console.error("\nworker nodes:");
@@ -316,7 +332,6 @@ async function main() {
   }
 
   const workItemId = randomUUID();
-  const startedMs = Date.now();
 
   console.log(`work item: ${workItemId}`);
   console.log(`image:     ${image}`);
@@ -372,13 +387,7 @@ async function main() {
 
     if (lastStatus === "succeeded") {
       console.log("tracked item succeeded");
-      const outputs = await findOutputs(cfg.workspacesRoot, startedMs);
-      if (outputs) {
-        console.log(`outputs: ${outputs}`);
-        console.log(await fs.readFile(outputs, "utf8"));
-      } else {
-        console.error(`warning: no outputs.json under ${cfg.workspacesRoot}`);
-      }
+      await printOutcome(cfg, workItemId);
       return;
     }
 

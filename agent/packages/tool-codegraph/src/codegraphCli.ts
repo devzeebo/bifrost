@@ -89,7 +89,7 @@ const defaultSleep = (ms: number) =>
   });
 
 const readWorkspaceRoot = (override?: string): string => {
-  const fromEnv = process.env.BIFROST_WORKSPACE?.trim();
+  const fromEnv = process.env.ORCHESTRAION_WORKSPACE?.trim();
   const root = override?.trim() || fromEnv || process.cwd();
   return path.resolve(root);
 };
@@ -105,7 +105,7 @@ const resolveProjectPath = (workspaceRoot: string, projectPath: string | undefin
       ? path.resolve(projectPath)
       : path.resolve(workspaceRoot, projectPath);
     if (!isUnder(workspaceRoot, candidate)) {
-      throw new Error("projectPath must resolve under BIFROST_WORKSPACE");
+      throw new Error("projectPath must resolve under ORCHESTRAION_WORKSPACE");
     }
     // Still accept projectPath for jail checks, but always index/query the
     // workspace root so subdirectory clones (e.g. ./repo) are scanned together.
@@ -323,7 +323,7 @@ export const createCodegraphRunner = (deps: CodegraphDeps = {}): CodegraphRunner
       ? path.resolve(trimmed)
       : path.resolve(workspaceRoot, trimmed);
     if (!isUnder(workspaceRoot, candidate)) {
-      throw new Error(`${label} must resolve under BIFROST_WORKSPACE`);
+      throw new Error(`${label} must resolve under ORCHESTRAION_WORKSPACE`);
     }
     return path.relative(workspaceRoot, candidate).split(path.sep).join("/");
   };

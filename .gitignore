@@ -12,5 +12,5 @@ obj/
 .workflows/
 .delegate-workflows/
 
-.bifrost-workspaces/
-bifrost-server/.env
+.orchestraion-workspaces/
+orchestraion-server/.env

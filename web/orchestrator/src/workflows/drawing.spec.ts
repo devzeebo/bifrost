@@ -2,7 +2,7 @@ import { describe, expect } from 'vitest'
 import test from 'vitest-gwt'
 import {
   addConnection,
-  BIFROST_NODE_IMAGE,
+  ORCHESTRAION_NODE_IMAGE,
   buildHarnessSpec,
   buildScriptSpec,
   definitionForStyle,
@@ -342,7 +342,7 @@ function a_drawing_with_a_typed_producer_and_output(this: Context) {
     position: { x: 0, y: 0 },
     inputs: [],
     outputs: [{ id: 'out-1', name: 'out', schema: '{ summary: string }' }],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   const base = emptyDrawing('11111111-1111-1111-1111-111111111111')
   this.drawing = { ...base, nodes: [...base.nodes, this.producer] }
@@ -381,7 +381,7 @@ function a_drawing_with_one_node(this: Context) {
     position: { x: 0, y: 0 },
     inputs: [],
     outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   this.drawing = {
     ...emptyDrawing('11111111-1111-1111-1111-111111111111'),
@@ -396,7 +396,7 @@ function a_drawing_with_linked_nodes(this: Context) {
     position: { x: 0, y: 0 },
     inputs: [],
     outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   this.consumer = {
     id: '33333333-3333-3333-3333-333333333333',
@@ -404,7 +404,7 @@ function a_drawing_with_linked_nodes(this: Context) {
     position: { x: 200, y: 0 },
     inputs: [{ id: 'in-1', name: 'in', schema: 'unknown' }],
     outputs: [],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   this.drawing = {
     ...emptyDrawing('11111111-1111-1111-1111-111111111111'),
@@ -447,7 +447,7 @@ function a_drawing_with_two_producers_and_one_linked_input(this: Context) {
     position: { x: 0, y: 120 },
     inputs: [],
     outputs: [{ id: 'out-2', name: 'out', schema: 'unknown' }],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   this.drawing = {
     ...this.drawing,
@@ -470,7 +470,7 @@ function a_drawing_with_one_self_connectable_node(this: Context) {
     position: { x: 0, y: 0 },
     inputs: [{ id: 'in-1', name: 'in', schema: 'unknown' }],
     outputs: [{ id: 'out-1', name: 'out', schema: 'unknown' }],
-    definition: { style: 'script', spec: { image: 'bifrost/node', body: '' } },
+    definition: { style: 'script', spec: { image: 'orchestraion/node', body: '' } },
   }
   this.drawing = {
     ...emptyDrawing('11111111-1111-1111-1111-111111111111'),
@@ -519,14 +519,14 @@ function no_connections_exist(this: Context) {
 
 function building_a_script_spec(this: Context) {
   this.builtSpec = buildScriptSpec({
-    image: BIFROST_NODE_IMAGE,
+    image: ORCHESTRAION_NODE_IMAGE,
     body: 'console.log(1)',
   })
 }
 
 function script_spec_has_image_and_body_only(this: Context) {
   expect(this.builtSpec).toEqual({
-    image: BIFROST_NODE_IMAGE,
+    image: ORCHESTRAION_NODE_IMAGE,
     body: 'console.log(1)',
   })
 }
@@ -537,7 +537,7 @@ function reading_an_empty_script_spec(this: Context) {
 
 function script_fields_use_defaults(this: Context) {
   expect(this.scriptFields).toEqual({
-    image: BIFROST_NODE_IMAGE,
+    image: ORCHESTRAION_NODE_IMAGE,
     body: '',
   })
 }
@@ -592,7 +592,7 @@ function switching_definition_to_script(this: Context) {
 function script_definition_has_defaults_only(this: Context) {
   expect(this.nextDefinition).toEqual({
     style: 'script',
-    spec: { image: BIFROST_NODE_IMAGE, body: '' },
+    spec: { image: ORCHESTRAION_NODE_IMAGE, body: '' },
   })
 }
 

@@ -1,7 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { Engine } from "@bifrost-ai/engines";
+import type { Engine } from "@orchestraion/engines";
 import { describe, expect } from "vite-plus/test";
 import test from "vitest-gwt";
 

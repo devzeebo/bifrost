@@ -2,7 +2,7 @@
 
 ## Goal
 
-Make the Bifrost harness a **capable runtime with custom tools** where:
+Make the OrchestrAIon harness a **capable runtime with custom tools** where:
 
 - End users own skills/prompts and tool wiring.
 - **Each harness execution is a unique context** (fresh transcript).
@@ -13,6 +13,7 @@ Make the Bifrost harness a **capable runtime with custom tools** where:
 
 - **Do not** forward raw transcripts, reasoning, or `function_call*` history across nodes (context pollution: foreign tools, secret instructions, unintended skill leakage).
 - **Do** allow artifacts produced by one harness (port values from `outputs.json`, workspace files written on purpose) to be mapped as inputs into the next harness.
+- A shared workspace is an author-owned handoff surface. The harness is not told about other runs in that folder.
 - **Do not** bake coding-agent policy into the harness (“trust the plan”, “don’t explore”). That belongs only in user skills if authors want it.
 - **Do not** stuff prior dumps into `instructions`; skills remain author-owned.
 
@@ -67,7 +68,7 @@ Help producers emit useful handoffs without harness policy:
 Confirm and keep the boundary:
 
 - Per-run transcripts under ephemeral output stay observational (and for that run’s model loop only).
-- Shared-workspace cleanup must not be treated as session memory; only deliberate files survive as artifacts.
+- Shared-workspace files must not be treated as session memory; only deliberate files survive as artifacts. Starting a later node on a shared workspace does not delete files there.
 - No worker/advance path may attach upstream `execution.transcript` into a downstream harness prompt or seed.
 
 ### 5. Tools within a run

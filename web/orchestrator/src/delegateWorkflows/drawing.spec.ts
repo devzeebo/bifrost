@@ -1,4 +1,4 @@
-import { normalizeTypeScript } from '@bifrost-ai/type-schema'
+import { normalizeTypeScript } from '@orchestraion/type-schema'
 import { describe, expect } from 'vitest'
 import test from 'vitest-gwt'
 import { emptyDrawing, isWorkflowOutputNode } from '../workflows/drawing'

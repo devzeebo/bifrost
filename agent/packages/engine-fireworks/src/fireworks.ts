@@ -1,4 +1,9 @@
-import { defineEngine, type Engine, type EngineCall, type EngineContext } from "@bifrost-ai/engines";
+import {
+  defineEngine,
+  type Engine,
+  type EngineCall,
+  type EngineContext,
+} from "@orchestraion/engines";
 
 const sessionAffinityHeader = "x-session-affinity";
 

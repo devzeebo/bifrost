@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-COMPOSE=(docker compose -f "$ROOT/bifrost-server/docker-compose.yml")
+COMPOSE=(docker compose -f "$ROOT/orchestraion-server/docker-compose.yml")
 PIDS=()
 STARTED_STACK=0
 
@@ -95,11 +95,12 @@ dump_failed_containers() {
 
 trap cleanup EXIT INT TERM
 
-echo "Building standalone node workload image (bifrost/node)…"
+echo "Building standalone node workload image (orchestraion/node)…"
 docker build --pull -f "$ROOT/docker/cleanroom-base.Dockerfile" -t clanker-cleanroom/base "$ROOT"
-docker build -f "$ROOT/docker/node.Dockerfile" -t bifrost/node "$ROOT"
+docker build -f "$ROOT/docker/node.Dockerfile" -t orchestraion/node "$ROOT"
+docker build -f "$ROOT/docker/node-gh.Dockerfile" -t orchestraion/node-gh "$ROOT"
 
-echo "Starting Bifrost Docker stack…"
+echo "Starting OrchestrAIon Docker stack…"
 if ! "${COMPOSE[@]}" up --build -d --wait; then
   dump_failed_containers
   echo "Stopping partially started Docker stack…" >&2
@@ -108,15 +109,15 @@ if ! "${COMPOSE[@]}" up --build -d --wait; then
 fi
 STARTED_STACK=1
 
-echo "Loading bifrost/node into worker-node inner Docker…"
+echo "Loading orchestraion/node and orchestraion/node-gh into worker-node inner Docker…"
 if ! "${COMPOSE[@]}" exec -T worker-node docker info >/dev/null; then
   dump_failed_containers
   echo "worker-node inner Docker is not ready." >&2
   exit 1
 fi
-if ! docker save bifrost/node | "${COMPOSE[@]}" exec -T worker-node docker load; then
+if ! docker save orchestraion/node orchestraion/node-gh | "${COMPOSE[@]}" exec -T worker-node docker load; then
   dump_failed_containers
-  echo "Failed to load bifrost/node into worker-node's dockerd." >&2
+  echo "Failed to load orchestraion/node and orchestraion/node-gh into worker-node's dockerd." >&2
   exit 1
 fi
 
@@ -141,7 +142,7 @@ PIDS+=($!)
 
 cat <<EOF
 
-Bifrost local stack is up.
+OrchestrAIon local stack is up.
 
   Orchestrator UI  http://127.0.0.1:5174
   Work items API   http://127.0.0.1:8080
@@ -149,7 +150,8 @@ Bifrost local stack is up.
   Skills API       http://127.0.0.1:8082
   Secrets API      http://127.0.0.1:8085
   Delegate API     http://127.0.0.1:8086
-  RabbitMQ mgmt    http://127.0.0.1:15672  (bifrost / bifrost)
+  GitHub hook      http://127.0.0.1:8087
+  RabbitMQ mgmt    http://127.0.0.1:15672  (orchestraion / orchestraion)
 
 Ctrl+C stops the frontend and the Docker stack (volumes are kept).
 

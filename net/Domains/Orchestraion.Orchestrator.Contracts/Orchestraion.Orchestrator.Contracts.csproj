@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Orchestraion.Orchestrator.Contracts</RootNamespace>
+    <Description>Orchestrator API contracts: worker registration/heartbeat, run attempt tracking, and tracked work-item lifecycle.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Abstractions\Orchestraion.MessageBus.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

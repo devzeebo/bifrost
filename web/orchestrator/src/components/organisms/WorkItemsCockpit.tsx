@@ -329,7 +329,7 @@ const UnderWayRow = ({ item, now }: { readonly item: WorkItemSummary; readonly n
       className="grid items-center gap-x-6 border-b border-line/50 px-1 py-2 text-sm no-underline hover:bg-surface sm:grid-cols-[minmax(0,2fr)_minmax(0,1.5fr)_minmax(0,1.5fr)_auto_3rem]"
     >
       <span className="flex min-w-0 items-center gap-3">
-        <span aria-hidden="true" className="size-2 shrink-0 animate-bifrost-pulse bg-signal" />
+        <span aria-hidden="true" className="size-2 shrink-0 animate-orchestraion-pulse bg-signal" />
         <span className="truncate text-fg">{headline(item)}</span>
       </span>
       <span className="truncate text-muted">{workflowName(item) ?? ''}</span>

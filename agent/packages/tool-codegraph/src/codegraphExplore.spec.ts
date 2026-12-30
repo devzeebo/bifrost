@@ -166,20 +166,22 @@ async function missing_index_with_init_poll_and_explore_results(this: Context) {
 async function ready_index_with_status_and_explore_results(this: Context) {
   this.exists.add("/workspace/.codegraph");
   this.commandResults.length = 0;
-  this.commandResults.push(
-    statusResult(readyStatus()),
-    { stdout: "symbols", stderr: "", exitCode: 0 },
-  );
+  this.commandResults.push(statusResult(readyStatus()), {
+    stdout: "symbols",
+    stderr: "",
+    exitCode: 0,
+  });
 }
 
 async function repo_and_ready_index_with_explore_results(this: Context) {
   this.exists.add("/workspace/repo");
   this.exists.add("/workspace/.codegraph");
   this.commandResults.length = 0;
-  this.commandResults.push(
-    statusResult(readyStatus()),
-    { stdout: "symbols", stderr: "", exitCode: 0 },
-  );
+  this.commandResults.push(statusResult(readyStatus()), {
+    stdout: "symbols",
+    stderr: "",
+    exitCode: 0,
+  });
 }
 
 async function explicit_repo_project_path_with_ready_index(this: Context) {
@@ -187,10 +189,11 @@ async function explicit_repo_project_path_with_ready_index(this: Context) {
   this.exists.add("/workspace/.codegraph");
   this.args = { query: "AuthService", projectPath: "./repo" };
   this.commandResults.length = 0;
-  this.commandResults.push(
-    statusResult(readyStatus()),
-    { stdout: "symbols", stderr: "", exitCode: 0 },
-  );
+  this.commandResults.push(statusResult(readyStatus()), {
+    stdout: "symbols",
+    stderr: "",
+    exitCode: 0,
+  });
 }
 
 async function empty_index_with_rebuild_results(this: Context) {
@@ -211,7 +214,7 @@ async function empty_query(this: Context) {
 async function outside_project_path(this: Context) {
   this.args = {
     query: "AuthService",
-    projectPath: "/var/lib/bifrost/.workflows/other",
+    projectPath: "/var/lib/orchestraion/.workflows/other",
   };
 }
 
@@ -271,7 +274,5 @@ function expect_query_error(this: Context) {
 
 function expect_project_path_error(this: Context) {
   expect(this.error).toBeInstanceOf(Error);
-  expect(this.error?.message).toBe(
-    "projectPath must resolve under BIFROST_WORKSPACE",
-  );
+  expect(this.error?.message).toBe("projectPath must resolve under ORCHESTRAION_WORKSPACE");
 }

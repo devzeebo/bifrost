@@ -527,7 +527,7 @@ export const WorkflowCanvas = ({
               className={`pointer-events-auto absolute flex flex-col border select-none ${
                 editable ? "cursor-grab" : "cursor-pointer"
               } ${chrome.shell} ${disabled ? "opacity-60" : ""} ${
-                face === "running" ? "animate-bifrost-pulse" : ""
+                face === "running" ? "animate-orchestraion-pulse" : ""
               }`}
               style={{
                 left: node.position.x,
@@ -804,7 +804,7 @@ const nodeChrome = ({
 const RunningMark = () => (
   <span
     aria-hidden
-    className="size-2 shrink-0 rounded-full bg-signal animate-bifrost-pulse"
+    className="size-2 shrink-0 rounded-full bg-signal animate-orchestraion-pulse"
   />
 );
 

@@ -14,7 +14,7 @@ dockerd \
 
 for _ in $(seq 1 60); do
   if docker info >/dev/null 2>&1; then
-    exec dotnet Bifrost.WorkerNode.dll "$@"
+    exec dotnet Orchestraion.WorkerNode.dll "$@"
   fi
   sleep 0.5
 done

@@ -16,10 +16,9 @@ const agentRoot = resolve(__dirname, "..");
 config({ path: resolve(agentRoot, ".env"), quiet: true });
 
 const apiKey = process.env.OPENAI_API_KEY?.trim();
-const baseURL = (process.env.OPENAI_BASE_URL?.trim() || "https://api.fireworks.ai/inference/v1").replace(
-  /\/$/,
-  "",
-);
+const baseURL = (
+  process.env.OPENAI_BASE_URL?.trim() || "https://api.fireworks.ai/inference/v1"
+).replace(/\/$/, "");
 const model = process.env.MODEL?.trim() || process.argv[2] || "glm-5p3-flash";
 const sessionId = process.env.SESSION?.trim() || "cache-test-script";
 
@@ -52,10 +51,7 @@ const cachedFromUsage = (usage) => {
 
 const summarize = (label, { status, affinity, headers, usage, bodyExtra }) => {
   const promptTokens =
-    headers["fireworks-prompt-tokens"] ??
-    usage?.input_tokens ??
-    usage?.prompt_tokens ??
-    null;
+    headers["fireworks-prompt-tokens"] ?? usage?.input_tokens ?? usage?.prompt_tokens ?? null;
   const headerCached = headers["fireworks-cached-prompt-tokens"] ?? null;
   const usageCached = cachedFromUsage(usage);
   console.log(
@@ -248,19 +244,13 @@ async function main() {
 
   // B: SDK Responses + affinity header
   await runPair("B SDK Responses + x-session-affinity", async (suffix) => {
-    const call = withAffinity(
-      { body: responsesBody(suffix), headers: {} },
-      sessionId,
-    );
+    const call = withAffinity({ body: responsesBody(suffix), headers: {} }, sessionId);
     return sdkResponses(`B-${suffix}`, call);
   });
 
   // C: SDK + engine-style prepare (header only)
   await runPair("C SDK + engine prepare (header only)", async (suffix) => {
-    const call = withAffinity(
-      { body: responsesBody(suffix), headers: {} },
-      sessionId,
-    );
+    const call = withAffinity({ body: responsesBody(suffix), headers: {} }, sessionId);
     return sdkResponses(`C-${suffix}`, call);
   });
 

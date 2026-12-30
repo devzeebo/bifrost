@@ -1,0 +1,39 @@
+<Solution>
+  <Folder Name="/Domains/">
+    <Project Path="../net/Domains/Orchestraion.WorkItems.Contracts/Orchestraion.WorkItems.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.WorkItems/Orchestraion.WorkItems.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Orchestrator.Contracts/Orchestraion.Orchestrator.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Orchestrator/Orchestraion.Orchestrator.csproj" />
+    <Project Path="../net/Domains/Orchestraion.WorkerNode/Orchestraion.WorkerNode.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Skills.Contracts/Orchestraion.Skills.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Skills/Orchestraion.Skills.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Workflows.Contracts/Orchestraion.Workflows.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Workflows/Orchestraion.Workflows.csproj" />
+    <Project Path="../net/Domains/Orchestraion.DelegateWorkflow.Contracts/Orchestraion.DelegateWorkflow.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.DelegateWorkflow/Orchestraion.DelegateWorkflow.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Projects.Contracts/Orchestraion.Projects.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Projects/Orchestraion.Projects.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Secrets.Contracts/Orchestraion.Secrets.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Secrets/Orchestraion.Secrets.csproj" />
+    <Project Path="../net/Domains/Orchestraion.Wake.Contracts/Orchestraion.Wake.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.GitHub.Contracts/Orchestraion.GitHub.Contracts.csproj" />
+    <Project Path="../net/Domains/Orchestraion.GitHub/Orchestraion.GitHub.csproj" />
+  </Folder>
+  <Folder Name="/Infrastructure/">
+    <Project Path="../net/Infrastructure/Orchestraion.Ai/Orchestraion.Ai.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Configuration/Orchestraion.Configuration.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.TypeSchema/Orchestraion.TypeSchema.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.MessageBus.Abstractions/Orchestraion.MessageBus.Abstractions.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.MessageBus.Wolverine/Orchestraion.MessageBus.Wolverine.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Orchestraion.MessageBus.RabbitMq.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Rpc/Orchestraion.Rpc.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Rpc.Abstractions/Orchestraion.Rpc.Abstractions.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Rpc.Generators/Orchestraion.Rpc.Generators.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Workflows.Git.Abstractions/Orchestraion.Workflows.Git.Abstractions.csproj" />
+    <Project Path="../net/Infrastructure/Orchestraion.Workflows.Git.LibGit2/Orchestraion.Workflows.Git.LibGit2.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="../net/Tests/Orchestraion.Tests/Orchestraion.Tests.csproj" />
+    <Project Path="../net/Tests/Orchestraion.Rpc.TestPeer/Orchestraion.Rpc.TestPeer.csproj" />
+  </Folder>
+</Solution>

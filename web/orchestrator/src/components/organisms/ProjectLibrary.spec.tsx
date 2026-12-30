@@ -97,7 +97,7 @@ function no_projects(this: Context) {
 
 function an_active_project(this: Context) {
   this.items = [
-    { id: 'p1', name: 'Bifrost', description: 'platform', isArchived: false, repositoryCount: 2 },
+    { id: 'p1', name: 'Acme', description: 'platform', isArchived: false, repositoryCount: 2 },
   ]
 }
 
@@ -137,7 +137,7 @@ function the_empty_state_is_shown() {
 }
 
 function the_project_row_links_to_the_project() {
-  expect(screen.getByRole('link', { name: /Bifrost/ })).toHaveAttribute('href', '/projects/p1')
+  expect(screen.getByRole('link', { name: /Acme/ })).toHaveAttribute('href', '/projects/p1')
   expect(screen.getByText('platform')).toBeInTheDocument()
 }
 

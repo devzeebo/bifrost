@@ -76,7 +76,7 @@ const createTestRouter = () =>
     history: createMemoryHistory({ initialEntries: ['/projects'] }),
   })
 
-const active = { id: 'p1', name: 'Bifrost', description: '', isArchived: false, repositoryCount: 0 }
+const active = { id: 'p1', name: 'Acme', description: '', isArchived: false, repositoryCount: 0 }
 const archived = { id: 'p2', name: 'Legacy', description: '', isArchived: true, repositoryCount: 0 }
 
 function reset_page(this: Context) {
@@ -139,18 +139,18 @@ async function the_projects_page_opens(this: Context) {
 }
 
 async function show_archived_is_checked() {
-  await screen.findByText('Bifrost')
+  await screen.findByText('Acme')
   fireEvent.click(screen.getByLabelText('Show archived'))
 }
 
 async function archive_is_confirmed_for_the_active_project() {
-  await screen.findByText('Bifrost')
+  await screen.findByText('Acme')
   fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Archive' }))
 }
 
 async function a_project_is_created() {
-  await screen.findByText('Bifrost')
+  await screen.findByText('Acme')
   fireEvent.click(screen.getByRole('button', { name: 'New project' }))
   fireEvent.change(await screen.findByLabelText('Name'), { target: { value: ' Created ' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create project' }))
@@ -158,7 +158,7 @@ async function a_project_is_created() {
 
 async function both_projects_are_listed() {
   expect(await screen.findByText('Legacy')).toBeInTheDocument()
-  expect(screen.getByText('Bifrost')).toBeInTheDocument()
+  expect(screen.getByText('Acme')).toBeInTheDocument()
   expect(screen.getByText('Archived')).toBeInTheDocument()
 }
 

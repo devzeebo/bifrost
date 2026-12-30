@@ -1,4 +1,4 @@
-import { defineTool } from "@bifrost-ai/tools";
+import { defineTool } from "@orchestraion/tools";
 
 const ping = defineTool({
   name: "ping",

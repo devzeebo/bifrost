@@ -1,5 +1,5 @@
 {
-  "name": "@bifrost-ai/harness",
+  "name": "@orchestraion/harness",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,8 +14,8 @@
     "check": "vp check"
   },
   "dependencies": {
-    "@bifrost-ai/engines": "*",
-    "@bifrost-ai/tools": "*",
+    "@orchestraion/engines": "*",
+    "@orchestraion/tools": "*",
     "openai": "^6.8.0"
   },
   "devDependencies": {

@@ -1,6 +1,6 @@
-# Aggregate roots in Bifrost
+# Aggregate roots in OrchestrAIon
 
-Bifrost models the write side with **event-sourced aggregate roots**, Wolverine message handlers, and Marten for the event store and read models.
+OrchestrAIon models the write side with **event-sourced aggregate roots**, Wolverine message handlers, and Marten for the event store and read models.
 
 This document describes **how to work inside a single aggregate root folder**. It is the pattern to follow for every aggregate under `net/Domains`.
 
@@ -27,7 +27,7 @@ HTTP / other callers
 
 ## Folder layout
 
-Each aggregate root is a top-level folder under `Bifrost`:
+Each aggregate root is a top-level folder under `Orchestraion`:
 
 ```
 {AggregateName}/
@@ -40,7 +40,7 @@ Each aggregate root is a top-level folder under `Bifrost`:
   ValueObjects/    # optional — only when needed
 ```
 
-Namespaces match folders: `Bifrost.{AggregateName}.{Layer}`.
+Namespaces match folders: `Orchestraion.{AggregateName}.{Layer}`.
 
 | Layer | Required? | Responsibility |
 |-------|-----------|----------------|
@@ -54,7 +54,7 @@ Namespaces match folders: `Bifrost.{AggregateName}.{Layer}`.
 
 \*An aggregate without reads yet may still introduce `Projections/` as soon as anything is queried or looked up.
 
-Cross-cutting types that are not owned by one aggregate (for example shared enums or `CommandValidationException`) live at the `Bifrost` root, not inside an aggregate folder.
+Cross-cutting types that are not owned by one aggregate (for example shared enums or `CommandValidationException`) live at the `Orchestraion` root, not inside an aggregate folder.
 
 ---
 

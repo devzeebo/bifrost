@@ -13,11 +13,11 @@ describe('ProjectDetailsPanel', () => {
     },
     when: {
       the_panel_renders,
-      the_name_is_changed_to_bifrost,
+      the_name_is_changed_to_orchestraion,
       four_hundred_ms_elapse,
     },
     then: {
-      the_project_was_renamed_to_bifrost,
+      the_project_was_renamed_to_orchestraion,
     },
   })
 
@@ -57,13 +57,13 @@ describe('ProjectDetailsPanel', () => {
     when: {
       the_panel_renders,
       the_description_is_changed,
-      the_name_is_changed_to_bifrost,
+      the_name_is_changed_to_orchestraion,
       four_hundred_ms_elapse,
       the_saved_name_prop_refreshes,
     },
     then: {
       the_description_draft_is_still_shown,
-      the_project_was_renamed_to_bifrost,
+      the_project_was_renamed_to_orchestraion,
     },
   })
 })
@@ -109,8 +109,8 @@ function the_panel_renders(this: Context) {
   )
 }
 
-function the_name_is_changed_to_bifrost() {
-  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bifrost' } })
+function the_name_is_changed_to_orchestraion() {
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Acme' } })
 }
 
 function the_name_is_cleared() {
@@ -128,7 +128,7 @@ async function four_hundred_ms_elapse() {
 }
 
 function the_saved_name_prop_refreshes(this: Context) {
-  this.project = { ...this.project, name: 'Bifrost' }
+  this.project = { ...this.project, name: 'Acme' }
   this.view.rerender(
     <ProjectDetailsPanel
       project={this.project}
@@ -140,8 +140,8 @@ function the_saved_name_prop_refreshes(this: Context) {
   )
 }
 
-function the_project_was_renamed_to_bifrost(this: Context) {
-  expect(this.onRename).toHaveBeenCalledWith('Bifrost')
+function the_project_was_renamed_to_orchestraion(this: Context) {
+  expect(this.onRename).toHaveBeenCalledWith('Acme')
 }
 
 function the_description_was_saved(this: Context) {

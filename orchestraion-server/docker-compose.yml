@@ -1,0 +1,417 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: orchestraion
+      POSTGRES_PASSWORD: orchestraion
+      POSTGRES_DB: orchestraion
+    ports:
+      - "5432:5432"
+    volumes:
+      - orchestraion_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orchestraion -d orchestraion"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  work-items:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.WorkItems/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: orchestraion
+      RABBITMQ_DEFAULT_PASS: orchestraion
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  work-items-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: work-items
+      Rpc__Role: primary
+      Bus__Address: work-items
+    volumes:
+      - bus_sock:/run/orchestraion
+    depends_on:
+      work-items:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+
+  orchestrator:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.Orchestrator/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+      Gateway__BaseUrl: ${ORCHESTRAION_GATEWAY_BASE_URL:-https://bifrost-gateway-test.improving.app}
+      Gateway__VirtualKey: ${ORCHESTRAION_API_KEY:-}
+    ports:
+      - "8081:8080"
+    volumes:
+      - orchestrator_bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orchestrator-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: orchestrator
+      Rpc__Role: primary
+      Bus__Address: orchestrator
+    volumes:
+      - orchestrator_bus_sock:/run/orchestraion
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+  worker-node:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.WorkerNode/Dockerfile
+    # Sysbox DinD: inner dockerd, no host docker.sock / HostWorkspaceRoot remapping.
+    runtime: sysbox-runc
+    environment:
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      Orchestraion__OutboxPath: /var/lib/orchestraion/worker-node.db
+      Orchestraion__NodeId: 11111111-1111-1111-1111-111111111111
+      Orchestraion__Harness__WorkingDirectory: /workspaces
+      Orchestraion__Harness__Identity: orchestraion-harness
+      Orchestraion__Harness__ExecutionTimeout: ${ORCHESTRAION_HARNESS_EXECUTION_TIMEOUT:-00:10:00}
+      Orchestraion__Harness__Environment__ORCHESTRAION_HARNESS_MODE: ${ORCHESTRAION_HARNESS_MODE:-passthrough}
+      Orchestraion__Harness__Environment__OPENAI_API_KEY: ${ORCHESTRAION_AI_API_KEY:-}
+      Orchestraion__Harness__Environment__ORCHESTRAION_AI_API_KEY: ${ORCHESTRAION_AI_API_KEY:-}
+      Orchestraion__Harness__Environment__OPENAI_BASE_URL: ${ORCHESTRAION_AI_BASE_URL:-}
+      Orchestraion__Harness__Environment__ORCHESTRAION_AI_BASE_URL: ${ORCHESTRAION_AI_BASE_URL:-}
+      Orchestraion__Harness__Environment__ORCHESTRAION_HARNESS_MODEL: ${ORCHESTRAION_AI_MODEL:-}
+      Orchestraion__Harness__Environment__ORCHESTRAION_HARNESS_MAX_TURNS: ${ORCHESTRAION_HARNESS_MAX_TURNS:-24}
+    volumes:
+      - worker_bus_sock:/run/orchestraion
+      - worker_outbox:/var/lib/orchestraion
+      - worker_docker_data:/var/lib/docker
+      - ${ORCHESTRAION_WORKSPACES_HOST_PATH:-../.orchestraion-workspaces}:/workspaces
+      # Same absolute path as Orchestraion.Docker.Ssh.HostDirectory in config/worker-node.yaml
+      - /home/devzeebo/.ssh:/home/devzeebo/.ssh:ro
+      - ./config/worker-node.yaml:/etc/orchestraion/config.yaml:ro
+    # Inner dockerd must be up before WorkerNode binds the RPC socket.
+    # worker-bus only retries that socket for 10s, so it waits on this healthcheck.
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 2s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  worker-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: worker
+      Rpc__Role: primary
+      Rpc__ConnectTimeout: "00:00:30"
+      Bus__Address: worker
+      Bus__NodeId: 11111111-1111-1111-1111-111111111111
+    volumes:
+      - worker_bus_sock:/run/orchestraion
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      worker-node:
+        condition: service_healthy
+
+  skills:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.Skills/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+      Ai__ApiKey: ${ORCHESTRAION_AI_API_KEY:-unset}
+      Ai__BaseUrl: ${ORCHESTRAION_AI_BASE_URL:-https://api.fireworks.ai/inference/v1/}
+      Ai__Model: ${ORCHESTRAION_AI_MODEL:-accounts/fireworks/models/llama-v3p1-70b-instruct}
+      CapabilityEditor__BaseUrl: ${ORCHESTRAION_AI_BASE_URL:-https://api.fireworks.ai/inference/v1/}
+      CapabilityEditor__ApiKey: ${ORCHESTRAION_AI_API_KEY:-}
+      CapabilityEditor__Model: ${ORCHESTRAION_AI_MODEL:-accounts/fireworks/models/llama-v3p1-70b-instruct}
+    ports:
+      - "8082:8080"
+    volumes:
+      - skills_bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  skills-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: skills
+      Rpc__Role: primary
+      Bus__Address: skills
+    volumes:
+      - skills_bus_sock:/run/orchestraion
+    depends_on:
+      skills:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  workflows:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.Workflows/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+      # Local workflow repos are bind-mounted under .workflows; tell git they are trusted.
+      # Also ensure /var/lib/orchestraion/gitconfig (workflows_git volume) lists each path —
+      # libgit2 reads that file; GIT_CONFIG_* alone is not enough.
+      GIT_CONFIG_COUNT: "4"
+      GIT_CONFIG_KEY_0: "safe.directory"
+      GIT_CONFIG_VALUE_0: "/var/lib/orchestraion/.workflows/git-clone-branch"
+      GIT_CONFIG_KEY_1: "safe.directory"
+      GIT_CONFIG_VALUE_1: "/var/lib/orchestraion/.workflows/plan-gate-implement"
+      GIT_CONFIG_KEY_2: "safe.directory"
+      GIT_CONFIG_VALUE_2: "/var/lib/orchestraion/.workflows/git-commit-push"
+      GIT_CONFIG_KEY_3: "safe.directory"
+      GIT_CONFIG_VALUE_3: "/var/lib/orchestraion/.workflows/pr-code-review"
+      GIT_CONFIG_GLOBAL: "/var/lib/orchestraion/gitconfig"
+      HOME: "/var/lib/orchestraion"
+    ports:
+      - "8083:8080"
+    volumes:
+      - workflows_bus_sock:/run/orchestraion
+      - workflows_git:/var/lib/orchestraion
+      # Local workflow definitions repository (working tree: /var/lib/orchestraion/.workflows/git-clone-branch).
+      - ../.workflows:/var/lib/orchestraion/.workflows:rw
+      # Git provider, its credentials and the default workflow repository live in this file.
+      - ./config/workflows.yaml:/etc/orchestraion/config.yaml:ro
+      # Custom git providers: mount a published plugin next to the built-in libgit2 one and set
+      # workflows.git.provider to its name in config/workflows.yaml.
+      # - ./plugins/git/MyProvider:/app/plugins/git/MyProvider:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  workflows-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: workflows
+      Rpc__Role: primary
+      Bus__Address: workflows
+    volumes:
+      - workflows_bus_sock:/run/orchestraion
+    depends_on:
+      workflows:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  projects:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.Projects/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8084:8080"
+    volumes:
+      - projects_bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  projects-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: projects
+      Rpc__Role: primary
+      Bus__Address: projects
+    volumes:
+      - projects_bus_sock:/run/orchestraion
+    depends_on:
+      projects:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  secrets:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.Secrets/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      Orchestraion__Secrets__MasterKey: ${ORCHESTRAION_SECRETS_MASTER_KEY:-local-dev-secrets-master-key-not-for-production}
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8085:8080"
+    volumes:
+      - secrets_bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  secrets-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: secrets
+      Rpc__Role: primary
+      Bus__Address: secrets
+    volumes:
+      - secrets_bus_sock:/run/orchestraion
+    depends_on:
+      secrets:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  delegate-workflows:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.DelegateWorkflow/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+      Ai__ApiKey: ${ORCHESTRAION_AI_API_KEY:-unset}
+      Ai__BaseUrl: ${ORCHESTRAION_AI_BASE_URL:-https://api.fireworks.ai/inference/v1/}
+      Ai__Model: ${ORCHESTRAION_AI_MODEL:-accounts/fireworks/models/llama-v3p1-70b-instruct}
+      GIT_CONFIG_GLOBAL: "/var/lib/orchestraion/gitconfig"
+      HOME: "/var/lib/orchestraion"
+    ports:
+      - "8086:8080"
+    volumes:
+      - delegate_workflows_bus_sock:/run/orchestraion
+      - delegate_workflows_git:/var/lib/orchestraion
+      # Local delegate workflow definitions repositories. Register them by the container path
+      # (/var/lib/orchestraion/.delegate-workflows/<dir>). The repos are host-owned, so libgit2 needs
+      # safe.directory entries in $HOME/.gitconfig (/var/lib/orchestraion/.gitconfig on this volume);
+      # it does not read GIT_CONFIG_GLOBAL.
+      - ../.delegate-workflows:/var/lib/orchestraion/.delegate-workflows:rw
+      # Git provider and its credentials live in this file.
+      - ./config/delegate-workflows.yaml:/etc/orchestraion/config.yaml:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  delegate-workflows-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: delegate-workflows
+      Rpc__Role: primary
+      Bus__Address: delegate-workflows
+    volumes:
+      - delegate_workflows_bus_sock:/run/orchestraion
+    depends_on:
+      delegate-workflows:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+  github:
+    build:
+      context: ..
+      dockerfile: net/Domains/Orchestraion.GitHub/Dockerfile
+    environment:
+      ConnectionStrings__Marten: Host=postgres;Port=5432;Database=orchestraion;Username=orchestraion;Password=orchestraion
+      Orchestraion__BusSocket: /run/orchestraion/bus.sock
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8087:8080"
+    volumes:
+      - github_bus_sock:/run/orchestraion
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  github-bus:
+    build:
+      context: ..
+      dockerfile: net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile
+    environment:
+      Rpc__SocketPath: /run/orchestraion/bus.sock
+      Rpc__InstanceId: github
+      Rpc__Role: primary
+      Bus__Address: github
+    volumes:
+      - github_bus_sock:/run/orchestraion
+    depends_on:
+      github:
+        condition: service_started
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  orchestraion_pgdata:
+  rabbitmq_data:
+  bus_sock:
+  orchestrator_bus_sock:
+  worker_bus_sock:
+  worker_outbox:
+  worker_docker_data:
+  skills_bus_sock:
+  workflows_bus_sock:
+  projects_bus_sock:
+  secrets_bus_sock:
+  workflows_git:
+  delegate_workflows_bus_sock:
+  github_bus_sock:
+  delegate_workflows_git:

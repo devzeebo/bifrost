@@ -1,4 +1,4 @@
-import { normalizeTypeScript } from '@bifrost-ai/type-schema'
+import { normalizeTypeScript } from '@orchestraion/type-schema'
 import {
   blankPort,
   type DrawingOperations,
@@ -58,7 +58,7 @@ export const MAX_DELEGATE_GATE_POLL_INTERVAL_SECONDS = 3600
 export const DEFAULT_DELEGATE_GATE_BODY = `export async function handler({ inputs }) {
   // inputs is keyed by input port name. Return { ready: false } to keep waiting (re-run every
   // pollIntervalSeconds, default 1), or { ready: true } to continue.
-  // Read secrets with: import { withSecret } from '/opt/bifrost/secrets.mjs'
+  // Read secrets with: import { withSecret } from '/opt/orchestraion/secrets.mjs'
   // Set outputs.out to replace the forwarded value.
   // Add navigate: '<node name or id>' to pick the next node yourself, or
   // navigate: 'decide' with allowed: ['<name or id>', ...] to let the router choose among those.

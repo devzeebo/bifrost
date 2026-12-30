@@ -1,4 +1,4 @@
-import { prettyTypeScript } from '@bifrost-ai/type-schema'
+import { prettyTypeScript } from '@orchestraion/type-schema'
 import type { WorkflowConnection, WorkflowNode } from '../../workflows/types'
 
 type WorkflowOutputPanelProps = {

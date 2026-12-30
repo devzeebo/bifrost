@@ -13,7 +13,7 @@ import type {
 } from '../../capabilities/types'
 import { useCapabilityLibrary } from '../../capabilities/useCapabilityLibrary'
 import {
-  BIFROST_NODE_IMAGE,
+  ORCHESTRAION_NODE_IMAGE,
   buildGateSpec,
   buildHarnessSpec,
   buildRetrySpec,
@@ -41,7 +41,7 @@ import {
   coerceToTypeScript,
   normalizeTypeScript,
   prettyTypeScript,
-} from '@bifrost-ai/type-schema'
+} from '@orchestraion/type-schema'
 import type { WorkflowNode, WorkflowPort } from '../../workflows/types'
 import { WorkflowOutputPanel } from './WorkflowOutputPanel'
 
@@ -301,7 +301,7 @@ export const WorkflowNodePanel = ({
                       scriptFields.image as (typeof SCRIPT_IMAGES)[number],
                     )
                       ? scriptFields.image
-                      : BIFROST_NODE_IMAGE
+                      : ORCHESTRAION_NODE_IMAGE
                   }
                   disabled={disabled}
                   onChange={(event) =>

@@ -81,7 +81,7 @@ type Context = {
 function a_project_list_payload(this: Context) {
   this.payload = {
     items: [
-      { id: 'p1', name: 'Bifrost', description: 'platform', isArchived: false, repositoryCount: 2 },
+      { id: 'p1', name: 'Acme', description: 'platform', isArchived: false, repositoryCount: 2 },
       { id: 'p2', name: 'Old', isArchived: true },
     ],
   }
@@ -94,7 +94,7 @@ function a_malformed_project_list_payload(this: Context) {
 function a_project_detail_payload(this: Context) {
   this.payload = {
     id: 'p1',
-    name: 'Bifrost',
+    name: 'Acme',
     description: 'platform',
     isArchived: false,
     repositoryIds: ['r1', 'r2'],
@@ -141,7 +141,7 @@ function the_repository_list_is_parsed(this: Context) {
 
 function the_projects_are_returned(this: Context) {
   expect(this.projects).toEqual([
-    { id: 'p1', name: 'Bifrost', description: 'platform', isArchived: false, repositoryCount: 2 },
+    { id: 'p1', name: 'Acme', description: 'platform', isArchived: false, repositoryCount: 2 },
     { id: 'p2', name: 'Old', description: '', isArchived: true, repositoryCount: 0 },
   ])
 }

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import type { TypeNode } from '@bifrost-ai/type-schema'
+import type { TypeNode } from '@orchestraion/type-schema'
 import { useRepositoryLibrary } from '../../projects/useRepositoryLibrary'
 import {
   defaultValue,

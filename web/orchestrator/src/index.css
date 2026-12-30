@@ -40,7 +40,7 @@ button {
   user-select: none;
 }
 
-@keyframes bifrost-pulse {
+@keyframes orchestraion-pulse {
   0%,
   100% {
     opacity: 1;
@@ -50,6 +50,6 @@ button {
   }
 }
 
-.animate-bifrost-pulse {
-  animation: bifrost-pulse 1.4s ease-in-out infinite;
+.animate-orchestraion-pulse {
+  animation: orchestraion-pulse 1.4s ease-in-out infinite;
 }

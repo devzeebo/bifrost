@@ -1,4 +1,4 @@
-import { coerceToTypeScript, parseType, type PropertyNode, type TypeNode } from '@bifrost-ai/type-schema'
+import { coerceToTypeScript, parseType, type PropertyNode, type TypeNode } from '@orchestraion/type-schema'
 import { isWorkItemInputNode } from '../workflows/drawing'
 import type { WorkflowDrawing } from '../workflows/types'
 

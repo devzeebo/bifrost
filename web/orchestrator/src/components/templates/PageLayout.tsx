@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { AppNav } from '../molecules/AppNav'
+import { BrandMark } from '../molecules/BrandMark'
 
 type PageLayoutProps = {
   readonly title: string
   readonly subtitle: string
-  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'delegate-workflows' | 'projects' | 'secrets'
+  readonly current: 'status' | 'work-items' | 'usage' | 'skills' | 'workflows' | 'delegate-workflows' | 'projects' | 'secrets' | 'webhooks'
   readonly actions?: ReactNode
   readonly wide?: boolean
   readonly fit?: boolean
@@ -26,6 +27,7 @@ export const PageLayout = ({
     }`}
   >
     <header className="flex shrink-0 flex-col gap-4">
+      <BrandMark />
       <AppNav current={current} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-2">

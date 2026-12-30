@@ -2,10 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const workspace = process.env.BIFROST_WORKSPACE?.trim() || '/workspace'
-const runSpecPath = path.join(workspace, 'run-spec.json')
-const bodyPath = path.join(workspace, 'body.mjs')
-const outputsPath = path.join(workspace, 'outputs.json')
+const inputRoot = process.env.ORCHESTRAION_INPUT?.trim() || '/agent/input'
+const outputRoot = process.env.ORCHESTRAION_OUTPUT?.trim() || '/agent/output'
+const runSpecPath = path.join(inputRoot, 'run-spec.json')
+const bodyPath = path.join(inputRoot, 'body.mjs')
+const outputsPath = path.join(outputRoot, 'outputs.json')
 
 let runSpec
 try {

@@ -1,5 +1,5 @@
 {
-  "name": "@bifrost-ai/tool-random-number",
+  "name": "@orchestraion/tool-random-number",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -14,7 +14,7 @@
     "check": "vp check"
   },
   "dependencies": {
-    "@bifrost-ai/tools": "*"
+    "@orchestraion/tools": "*"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

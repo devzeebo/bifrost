@@ -1,13 +1,13 @@
-# Bifrost RPC protocol
+# OrchestrAIon RPC protocol
 
-Bifrost RPC speaks **JSON-RPC 2.0** over a **Unix domain socket** (AF_UNIX file socket), using **newline-delimited JSON** (NDJSON): one UTF-8 JSON object per line, no pretty-printing.
+OrchestrAIon RPC speaks **JSON-RPC 2.0** over a **Unix domain socket** (AF_UNIX file socket), using **newline-delimited JSON** (NDJSON): one UTF-8 JSON object per line, no pretty-printing.
 
 ## Topology
 
 - The **host** (`RpcHost`) binds and listens on a single socket path.
 - Each **instance** (primary or shadow) connects with its own stream via `RpcPeer`.
 - Instances do not talk to each other.
-- Both sides communicate through one concrete type: **`RpcSession`** (`Bifrost.Rpc.Abstractions`).
+- Both sides communicate through one concrete type: **`RpcSession`** (`Orchestraion.Rpc.Abstractions`).
 - `RpcHost` and `RpcPeer` both implement **`IRpcEndpoint`**, so contract registration is identical on either side.
 
 ### Shadow ops routing
@@ -40,7 +40,7 @@ public interface IWorkRunner : IRpcContract
   - `Task<Unit>` / `ValueTask<Unit>` → awaitable request with no result payload
 - Params are a JSON object with **named properties** matching parameter names.
 
-Any assembly that declares contracts must reference `Bifrost.Rpc.Generators` as an analyzer. That happens automatically for package consumers; inside this repo it is an explicit `ProjectReference` with `OutputItemType="Analyzer"`, because analyzers do not flow transitively through project references.
+Any assembly that declares contracts must reference `Orchestraion.Rpc.Generators` as an analyzer. That happens automatically for package consumers; inside this repo it is an explicit `ProjectReference` with `OutputItemType="Analyzer"`, because analyzers do not flow transitively through project references.
 
 ## Dependency injection
 
@@ -92,7 +92,7 @@ After connect, the peer **must** send:
 ```json
 {
   "jsonrpc": "2.0",
-  "method": "bifrost.ready",
+  "method": "orchestraion.ready",
   "params": { "instanceId": "primary", "role": "primary" },
   "id": "1"
 }
@@ -104,9 +104,9 @@ The host replies with a normal JSON-RPC result (e.g. `{"ok":true}`). The host re
 
 | Method             | Direction   | Kind         | Notes                                 |
 | ------------------ | ----------- | ------------ | ------------------------------------- |
-| `bifrost.ready`    | peer → host | request      | Required after connect                |
-| `bifrost.shutdown` | host → peer | notification | Host is stopping; peer should exit    |
-| `bifrost.ping`     | either      | request      | Liveness; answered with `{"ok":true}` |
+| `orchestraion.ready`    | peer → host | request      | Required after connect                |
+| `orchestraion.shutdown` | host → peer | notification | Host is stopping; peer should exit    |
+| `orchestraion.ping`     | either      | request      | Liveness; answered with `{"ok":true}` |
 
 These are reserved; contracts must not claim them. `RpcMethods` holds the constants.
 
@@ -128,7 +128,7 @@ Standard JSON-RPC codes, plus:
 
 ## Shutdown
 
-1. Host sends `bifrost.shutdown` notification on each connection
+1. Host sends `orchestraion.shutdown` notification on each connection
 2. `AddRpcPeer` wires that to `IHostApplicationLifetime.StopApplication()`
 3. Host waits briefly, then kills remaining processes
 4. Host unlinks the socket file
@@ -137,10 +137,10 @@ Standard JSON-RPC codes, plus:
 
 | Package                    | Role                                                                                                                                                                             |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Bifrost.Rpc.Abstractions` | `IRpcContract`, `IRpc<T>`, `IRpcBinding<T>`, `RpcBindings`, `IRpcEndpoint`, `IRpcSubscription`, `RpcSession`, `Unit`, `[RpcMethod]`, `AddRpc` / `AddRpcHandler` |
-| `Bifrost.Rpc`              | `RpcHost` (listen, launch, supervise) and `RpcPeer` (connect), options, hosted services, `AddRpcHost()` / `AddRpcPeer()`                                                         |
-| `Bifrost.Rpc.Generators`   | Source generator (analyzer)                                                                                                                                                      |
+| `Orchestraion.Rpc.Abstractions` | `IRpcContract`, `IRpc<T>`, `IRpcBinding<T>`, `RpcBindings`, `IRpcEndpoint`, `IRpcSubscription`, `RpcSession`, `Unit`, `[RpcMethod]`, `AddRpc` / `AddRpcHandler` |
+| `Orchestraion.Rpc`              | `RpcHost` (listen, launch, supervise) and `RpcPeer` (connect), options, hosted services, `AddRpcHost()` / `AddRpcPeer()`                                                         |
+| `Orchestraion.Rpc.Generators`   | Source generator (analyzer)                                                                                                                                                      |
 
-A contracts-only library can reference `Bifrost.Rpc.Abstractions` plus the generator without pulling in process supervision. Both runtime packages live in the single `Bifrost.Rpc` namespace, so consumers need one `using`.
+A contracts-only library can reference `Orchestraion.Rpc.Abstractions` plus the generator without pulling in process supervision. Both runtime packages live in the single `Orchestraion.Rpc` namespace, so consumers need one `using`.
 
 Non-.NET peers only need to implement connect + NDJSON JSON-RPC as described above.

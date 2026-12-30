@@ -1,4 +1,4 @@
-import { defineEngine } from "@bifrost-ai/engines";
+import { defineEngine } from "@orchestraion/engines";
 
 const affinity = defineEngine({
   name: "affinity",

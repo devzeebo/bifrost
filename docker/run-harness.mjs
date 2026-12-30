@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 /**
- * Worker harness entrypoint: reads run-spec.json from BIFROST_INPUT (/agent/input),
- * runs the agent harness (or passthrough), writes outputs/transcripts under BIFROST_OUTPUT.
- * BIFROST_WORKSPACE remains the editable workspace mount root (/workspace).
+ * Worker harness entrypoint: reads run-spec.json from ORCHESTRAION_INPUT (/agent/input),
+ * runs the agent harness (or passthrough), writes outputs/transcripts under ORCHESTRAION_OUTPUT.
+ * ORCHESTRAION_WORKSPACE remains the editable workspace mount root (/workspace).
  */
 import { readFile, writeFile, readdir, mkdir } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const inputRoot = process.env.BIFROST_INPUT?.trim() || '/agent/input'
-const outputRoot = process.env.BIFROST_OUTPUT?.trim() || '/agent/output'
+const inputRoot = process.env.ORCHESTRAION_INPUT?.trim() || '/agent/input'
+const outputRoot = process.env.ORCHESTRAION_OUTPUT?.trim() || '/agent/output'
 const runSpecPath = path.join(inputRoot, 'run-spec.json')
 const outputsPath = path.join(outputRoot, 'outputs.json')
-const mode = (process.env.BIFROST_HARNESS_MODE || 'agent').trim().toLowerCase()
+const mode = (process.env.ORCHESTRAION_HARNESS_MODE || 'agent').trim().toLowerCase()
 const DEFAULT_FIREWORKS_MODEL = 'accounts/fireworks/models/llama-v3p1-70b-instruct'
 const DEFAULT_FIREWORKS_BASE_URL = 'https://api.fireworks.ai/inference/v1'
 
@@ -134,7 +134,7 @@ if (mode === 'passthrough') {
   }
 }
 
-const agentRoot = process.env.BIFROST_AGENT_ROOT?.trim() || '/opt/bifrost/agent'
+const agentRoot = process.env.ORCHESTRAION_AGENT_ROOT?.trim() || '/opt/orchestraion/agent'
 
 let createHarness
 let createOpenAIModelClient
@@ -166,9 +166,9 @@ Tools are optional helpers. As soon as you can fill every required field of the 
 Format the final message as clean, multiline JSON. Inside JSON string values, prefer backticks or single quotes instead of double quotes (or escape literal double quotes as \`\\"\`), because an unescaped \`"\` closes the JSON string early under strict schema decoding.`
 
 const modelOverride =
-  process.env.BIFROST_HARNESS_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || ''
+  process.env.ORCHESTRAION_HARNESS_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || ''
 const model = modelOverride || DEFAULT_FIREWORKS_MODEL
-const maxTurns = Number.parseInt(process.env.BIFROST_HARNESS_MAX_TURNS || '8', 10)
+const maxTurns = Number.parseInt(process.env.ORCHESTRAION_HARNESS_MAX_TURNS || '8', 10)
 
 let engines = []
 try {
@@ -186,16 +186,16 @@ try {
 
 const apiKey =
   process.env.OPENAI_API_KEY?.trim() ||
-  process.env.BIFROST_AI_API_KEY?.trim() ||
-  process.env.BIFROST_API_KEY?.trim()
+  process.env.ORCHESTRAION_AI_API_KEY?.trim() ||
+  process.env.ORCHESTRAION_API_KEY?.trim()
 
 if (!apiKey) {
-  console.error('harness failed to start: OPENAI_API_KEY (or BIFROST_AI_API_KEY) is not configured')
+  console.error('harness failed to start: OPENAI_API_KEY (or ORCHESTRAION_AI_API_KEY) is not configured')
   process.exit(1)
 }
 
-if (process.env.BIFROST_AI_BASE_URL?.trim() && !process.env.OPENAI_BASE_URL?.trim()) {
-  process.env.OPENAI_BASE_URL = process.env.BIFROST_AI_BASE_URL.trim()
+if (process.env.ORCHESTRAION_AI_BASE_URL?.trim() && !process.env.OPENAI_BASE_URL?.trim()) {
+  process.env.OPENAI_BASE_URL = process.env.ORCHESTRAION_AI_BASE_URL.trim()
 }
 
 // Default model is Fireworks; pair it with the Fireworks endpoint unless overridden.
@@ -204,7 +204,7 @@ if (!process.env.OPENAI_BASE_URL?.trim() && model === DEFAULT_FIREWORKS_MODEL) {
 }
 
 async function loadToolsForProfile(profile) {
-  if (profile !== 'plan' && profile !== 'implement') {
+  if (profile !== 'plan' && profile !== 'implement' && profile !== 'review') {
     return []
   }
 
@@ -220,6 +220,18 @@ async function loadToolsForProfile(profile) {
     throw new Error('tool-codegraph must default-export Tool[]')
   }
   tools.push(...codegraphTools)
+
+  if (profile === 'review') {
+    const diffUrl = pathToFileURL(
+      path.join(agentRoot, 'packages/tool-pr-diff/dist/index.mjs'),
+    ).href
+    const diff = await import(diffUrl)
+    const diffTools = Array.isArray(diff.default) ? diff.default : diff.default?.tools
+    if (!Array.isArray(diffTools)) {
+      throw new Error('tool-pr-diff must default-export Tool[]')
+    }
+    tools.push(...diffTools)
+  }
 
   if (profile === 'implement') {
     const writeUrl = pathToFileURL(

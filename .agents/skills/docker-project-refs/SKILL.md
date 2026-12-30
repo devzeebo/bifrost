@@ -21,15 +21,15 @@ succeeding does **not** mean the image will build.
 ## Checklist
 
 1. Identify every publishable project whose dependency graph changed (walk `<ProjectReference>` transitively).
-2. Open that project's `Dockerfile` (next to the `.csproj`, or as referenced from `bifrost-server/docker-compose.yml`).
+2. Open that project's `Dockerfile` (next to the `.csproj`, or as referenced from `orchestraion-server/docker-compose.yml`).
 3. Ensure every referenced project directory has a matching `COPY` **before** `dotnet publish`, e.g.:
 
    ```dockerfile
-   COPY net/Infrastructure/Bifrost.Ai net/Infrastructure/Bifrost.Ai
+   COPY net/Infrastructure/Orchestraion.Ai net/Infrastructure/Orchestraion.Ai
    ```
 
 4. Copy **transitive** deps too (if A→B→C and the image builds A, COPY B and C).
-5. If the project is new and compose-hosted, add it to `bifrost-server/docker-compose.yml` and `bifrost-server/bifrost-server.slnx` when appropriate.
+5. If the project is new and compose-hosted, add it to `orchestraion-server/docker-compose.yml` and `orchestraion-server/orchestraion-server.slnx` when appropriate.
 6. Verify with a build from the repo root:
 
    ```bash
@@ -40,15 +40,16 @@ succeeding does **not** mean the image will build.
 
 | Dockerfile | Publishes |
 |---|---|
-| `net/Domains/Bifrost.Skills/Dockerfile` | Skills |
-| `net/Domains/Bifrost.Orchestrator/Dockerfile` | Orchestrator |
-| `net/Domains/Bifrost.WorkItems/Dockerfile` | WorkItems |
-| `net/Domains/Bifrost.Workflows/Dockerfile` | Workflows |
-| `net/Domains/Bifrost.Projects/Dockerfile` | Projects |
-| `net/Domains/Bifrost.Secrets/Dockerfile` | Secrets |
-| `net/Domains/Bifrost.WorkerNode/Dockerfile` | WorkerNode |
-| `net/Domains/Bifrost.DelegateWorkflow/Dockerfile` | DelegateWorkflow |
-| `net/Infrastructure/Bifrost.MessageBus.RabbitMq/Dockerfile` | Message bus |
+| `net/Domains/Orchestraion.Skills/Dockerfile` | Skills |
+| `net/Domains/Orchestraion.Orchestrator/Dockerfile` | Orchestrator |
+| `net/Domains/Orchestraion.WorkItems/Dockerfile` | WorkItems |
+| `net/Domains/Orchestraion.Workflows/Dockerfile` | Workflows |
+| `net/Domains/Orchestraion.Projects/Dockerfile` | Projects |
+| `net/Domains/Orchestraion.Secrets/Dockerfile` | Secrets |
+| `net/Domains/Orchestraion.WorkerNode/Dockerfile` | WorkerNode |
+| `net/Domains/Orchestraion.DelegateWorkflow/Dockerfile` | DelegateWorkflow |
+| `net/Domains/Orchestraion.GitHub/Dockerfile` | GitHub |
+| `net/Infrastructure/Orchestraion.MessageBus.RabbitMq/Dockerfile` | Message bus |
 
 ## Do not
 

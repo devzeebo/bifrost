@@ -28,6 +28,7 @@ const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
     path.startsWith('/delegate-workflows') ||
     path.startsWith('/projects') ||
     path.startsWith('/secrets') ||
+    path.startsWith('/webhooks') ||
     path.startsWith('/skills') ||
     path.startsWith('/usage') ||
     /\.\w+$/.test(path)
@@ -39,7 +40,7 @@ const bypassSpa: NonNullable<ProxyOptions['bypass']> = (req) => {
 export default defineConfig({
   resolve: {
     alias: {
-      '@bifrost-ai/type-schema': typeSchemaEntry,
+      '@orchestraion/type-schema': typeSchemaEntry,
     },
   },
   plugins: [
@@ -157,6 +158,16 @@ export default defineConfig({
           '/get-secrets-public-key',
         ],
         8085,
+      ),
+      ...pathsTo(
+        [
+          '/create-webhook-rule',
+          '/save-webhook-rule',
+          '/delete-webhook-rule',
+          '/get-webhook-rule',
+          '/list-webhook-rules',
+        ],
+        8087,
       ),
       // Everything else that looks like an API goes to orchestrator (incl. WS log streams).
       '^/': proxyTo(8081, { bypass: bypassSpa, ws: true }),

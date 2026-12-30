@@ -32,9 +32,9 @@ export const WORK_ITEM_OUTPUT_SCHEMA = 'object'
 
 export const WORK_ITEM_METADATA_WORKFLOW_ID_KEY = 'workflowId'
 
-export const BIFROST_NODE_IMAGE = 'bifrost/node'
+export const ORCHESTRAION_NODE_IMAGE = 'orchestraion/node'
 
-export const SCRIPT_IMAGES = [BIFROST_NODE_IMAGE] as const
+export const SCRIPT_IMAGES = [ORCHESTRAION_NODE_IMAGE] as const
 
 export const RETRY_INPUT_PORT = 'input'
 export const RETRY_RETRY_PORT = 'retry'
@@ -184,7 +184,7 @@ export const createBlankNode = (input: {
     outputs: [blankPort(outputPortId, 'out')],
     definition: {
       style: 'script',
-      spec: buildScriptSpec({ image: BIFROST_NODE_IMAGE, body: '' }),
+      spec: buildScriptSpec({ image: ORCHESTRAION_NODE_IMAGE, body: '' }),
     },
   }
 }
@@ -375,7 +375,7 @@ export const readScriptSpec = (spec: unknown): ScriptSpecFields => {
   const image =
     record && typeof record.image === 'string' && record.image !== ''
       ? record.image
-      : BIFROST_NODE_IMAGE
+      : ORCHESTRAION_NODE_IMAGE
   const body = record && typeof record.body === 'string' ? record.body : ''
   return { image, body }
 }
@@ -384,7 +384,7 @@ export const buildScriptSpec = (fields: {
   readonly image: string
   readonly body: string
 }): Record<string, unknown> => ({
-  image: fields.image || BIFROST_NODE_IMAGE,
+  image: fields.image || ORCHESTRAION_NODE_IMAGE,
   body: fields.body,
 })
 
@@ -532,7 +532,7 @@ export const definitionForStyle = (style: string): NodeDefinition => {
   }
   return {
     style: 'script',
-    spec: buildScriptSpec({ image: BIFROST_NODE_IMAGE, body: '' }),
+    spec: buildScriptSpec({ image: ORCHESTRAION_NODE_IMAGE, body: '' }),
   }
 }
 

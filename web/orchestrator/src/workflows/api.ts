@@ -1,4 +1,4 @@
-import { coerceToTypeScript } from '@bifrost-ai/type-schema'
+import { coerceToTypeScript } from '@orchestraion/type-schema'
 
 import type {
   WorkflowConnection,
@@ -53,7 +53,7 @@ export type DrawingApi = {
   readonly register: (input: { readonly id: string; readonly source: WorkflowSourceInput }) => Promise<void>
   readonly listVersions: (id: string) => Promise<WorkflowVersionList>
   readonly publish: (id: string, versionId: string) => Promise<void>
-  /** Records commits made to the ref outside Bifrost as new unpublished versions. */
+  /** Records commits made to the ref outside OrchestrAIon as new unpublished versions. */
   readonly sync: (id: string) => Promise<void>
   readonly save: (input: {
     readonly drawing: WorkflowDrawing

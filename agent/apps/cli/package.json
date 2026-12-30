@@ -1,5 +1,5 @@
 {
-  "name": "@bifrost-ai/cli",
+  "name": "@orchestraion/cli",
   "version": "0.0.0",
   "private": true,
   "bin": {
@@ -17,10 +17,10 @@
     "start": "tsx src/main.ts"
   },
   "dependencies": {
-    "@bifrost-ai/engines": "*",
-    "@bifrost-ai/harness": "*",
-    "@bifrost-ai/tools": "*",
     "@clack/prompts": "^0.11.0",
+    "@orchestraion/engines": "*",
+    "@orchestraion/harness": "*",
+    "@orchestraion/tools": "*",
     "citty": "^0.1.6",
     "dotenv": "^18.0.8",
     "tsx": "^4.20.6"

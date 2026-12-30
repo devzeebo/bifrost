@@ -1,0 +1,77 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="coverlet.collector" Version="6.0.4" />
+    <PackageReference Include="Marten" Version="9.33.0" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.15.0" />
+    <PackageReference Include="Testcontainers.RabbitMq" Version="4.15.0" />
+    <PackageReference Include="WolverineFx" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Sqlite" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.Marten" Version="6.36.0" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" Version="6.36.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\Domains\Orchestraion.WorkItems\Orchestraion.WorkItems.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.WorkerNode\Orchestraion.WorkerNode.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.Orchestrator\Orchestraion.Orchestrator.csproj">
+      <Aliases>Orchestrator</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.Skills\Orchestraion.Skills.csproj">
+      <Aliases>Skills</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.Skills.Contracts\Orchestraion.Skills.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.Projects\Orchestraion.Projects.csproj">
+      <Aliases>Projects</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.Projects.Contracts\Orchestraion.Projects.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.Secrets\Orchestraion.Secrets.csproj">
+      <Aliases>Secrets</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.Secrets.Contracts\Orchestraion.Secrets.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.Wake.Contracts\Orchestraion.Wake.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.GitHub\Orchestraion.GitHub.csproj">
+      <Aliases>GitHub</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.GitHub.Contracts\Orchestraion.GitHub.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.DelegateWorkflow\Orchestraion.DelegateWorkflow.csproj">
+      <Aliases>DelegateWorkflow</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.DelegateWorkflow.Contracts\Orchestraion.DelegateWorkflow.Contracts.csproj" />
+    <ProjectReference Include="..\..\Domains\Orchestraion.Workflows\Orchestraion.Workflows.csproj">
+      <Aliases>Workflows</Aliases>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Domains\Orchestraion.Workflows.Contracts\Orchestraion.Workflows.Contracts.csproj" />
+
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Ai\Orchestraion.Ai.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Configuration\Orchestraion.Configuration.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Abstractions\Orchestraion.MessageBus.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.Wolverine\Orchestraion.MessageBus.Wolverine.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.MessageBus.RabbitMq\Orchestraion.MessageBus.RabbitMq.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Rpc\Orchestraion.Rpc.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Workflows.Git.Abstractions\Orchestraion.Workflows.Git.Abstractions.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Workflows.Git.LibGit2\Orchestraion.Workflows.Git.LibGit2.csproj" />
+    <ProjectReference Include="..\Orchestraion.Rpc.TestPeer\Orchestraion.Rpc.TestPeer.csproj" />
+    <ProjectReference Include="..\..\Infrastructure\Orchestraion.Rpc.Generators\Orchestraion.Rpc.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>

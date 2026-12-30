@@ -18,7 +18,7 @@ const CRITERION = "Replies stay in plain language";
 const SHARPENED = "Answers use everyday words";
 const SCENARIO = "Given a jargon-heavy ask, the reply stays plain";
 
-const AUTHORING_PROMPT = `You are authoring Bifrost workshop script checks behind the scenes.
+const AUTHORING_PROMPT = `You are authoring OrchestrAIon workshop script checks behind the scenes.
 
 Write exactly three JSON files in the workspace root:
 

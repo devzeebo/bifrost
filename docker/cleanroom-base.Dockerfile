@@ -1,5 +1,5 @@
 # clanker-cleanroom/base
-# Shared Arch/yay base for bifrost node (and future) runtimes.
+# Shared Arch/yay base for orchestraion node (and future) runtimes.
 # AUR installs (build-time only): USER aur && yay -S --noconfirm ... && USER root
 FROM archlinux:latest
 
