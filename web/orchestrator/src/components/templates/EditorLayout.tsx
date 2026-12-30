@@ -19,7 +19,7 @@ export const EditorLayout = ({
   children,
   current = 'workflows',
 }: EditorLayoutProps) => (
-  <main className="flex h-dvh w-full flex-col gap-4 overflow-hidden px-4 py-4 sm:px-6">
+  <main className="flex h-dvh w-full flex-col gap-4 overflow-hidden px-4 py-4">
     <header className="flex shrink-0 flex-col gap-3">
       <BrandMark />
       <AppNav current={current} />

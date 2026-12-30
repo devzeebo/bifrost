@@ -31,6 +31,7 @@ Prerequisites:
 
 - Docker with the Sysbox runtime (`sysbox-runc`)
 - `pnpm`
+- `smee` (`smee-client`) for local GitHub webhook forwarding
 - Bash with `wait -n` and `setsid`
 
 On Arch, install and enable Sysbox, register `sysbox-runc` in `/etc/docker/daemon.json`, and restart Docker. `./dev` stops if the runtime or the `sysbox` service is missing.
@@ -41,7 +42,7 @@ cp orchestraion-server/.env.example orchestraion-server/.env
 ./dev
 ```
 
-`./dev` builds the node images, starts the compose stack, loads `orchestraion/node` and `orchestraion/node-gh` into the worker's inner Docker daemon, and serves the UI.
+`./dev` builds the node images, starts the compose stack, loads `orchestraion/node` and `orchestraion/node-gh` into the worker's inner Docker daemon, serves the UI, and forwards `https://smee.zeebo.dev/yIitQR1cTRC0a8E-` to the local GitHub hook.
 
 | Surface | URL |
 |---------|-----|
@@ -54,6 +55,7 @@ cp orchestraion-server/.env.example orchestraion-server/.env
 | Secrets API | http://127.0.0.1:8085 |
 | Delegate workflows API | http://127.0.0.1:8086 |
 | GitHub hook | http://127.0.0.1:8087 |
+| Smee webhook | https://smee.zeebo.dev/yIitQR1cTRC0a8E- |
 | RabbitMQ management | http://127.0.0.1:15672 (`orchestraion` / `orchestraion`) |
 
 Postgres and RabbitMQ use user, password, and database `orchestraion`.

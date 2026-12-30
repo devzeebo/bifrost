@@ -13,4 +13,7 @@ obj/
 .delegate-workflows/
 
 .orchestraion-workspaces/
+.orchestraion-stories/
 orchestraion-server/.env
+
+worker-node-id

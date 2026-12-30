@@ -3,6 +3,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 COMPOSE=(docker compose -f "$ROOT/orchestraion-server/docker-compose.yml")
+SMEE_URL="https://smee.zeebo.dev/yIitQR1cTRC0a8E-"
+SMEE_TARGET="http://127.0.0.1:8087/hooks/github"
 PIDS=()
 STARTED_STACK=0
 
@@ -31,6 +33,7 @@ need() {
 need docker
 need pnpm
 need bash
+need smee
 
 if ! docker info >/dev/null 2>&1; then
   echo "Docker is not running." >&2
@@ -140,6 +143,10 @@ echo "Starting orchestrator UI on http://127.0.0.1:5174 …"
 setsid pnpm --dir "$ROOT/web/orchestrator" run dev --host 127.0.0.1 --port 5174 --strictPort </dev/null &
 PIDS+=($!)
 
+echo "Forwarding GitHub webhooks from ${SMEE_URL} …"
+setsid smee -u "$SMEE_URL" -t "$SMEE_TARGET" </dev/null &
+PIDS+=($!)
+
 cat <<EOF
 
 OrchestrAIon local stack is up.
@@ -151,6 +158,7 @@ OrchestrAIon local stack is up.
   Secrets API      http://127.0.0.1:8085
   Delegate API     http://127.0.0.1:8086
   GitHub hook      http://127.0.0.1:8087
+  Smee webhook     ${SMEE_URL}
   RabbitMQ mgmt    http://127.0.0.1:15672  (orchestraion / orchestraion)
 
 Ctrl+C stops the frontend and the Docker stack (volumes are kept).

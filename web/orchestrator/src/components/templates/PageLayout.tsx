@@ -22,7 +22,7 @@ export const PageLayout = ({
   children,
 }: PageLayoutProps) => (
   <main
-    className={`mx-auto flex w-full flex-col px-6 ${wide ? 'max-w-none gap-6 py-6' : 'max-w-7xl gap-10 py-12'} ${
+    className={`flex w-full flex-col px-4 py-4 ${wide ? 'gap-6' : 'gap-10'} ${
       fit ? 'split:h-screen split:overflow-hidden' : ''
     }`}
   >
